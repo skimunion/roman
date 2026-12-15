@@ -6,6 +6,7 @@ import {
   calculateEmployeePayoutSummary,
 } from './calculations';
 import { WorkEntry } from '../types';
+import { getArchivePhotoWorkEntries } from './initialData';
 
 test('години та квадратні метри є повністю незалежними розрахунками', () => {
   const date = new Date(2026, 10, 2); // Monday Nov 2, 2026
@@ -209,3 +210,28 @@ test('calculateEmployeePayoutSummary рахує денні множники, п�
   assert.equal(payout.weeklySumExpression, '180 + 405 = 585 €');
 });
 
+test('додані архівні тижні з фото (30.11–06.12 та 07.12–13.12) мають точні підсумки', () => {
+  const archive = getArchivePhotoWorkEntries();
+
+  const week49 = calculateWeekSummary(new Date(2026, 10, 30), archive);
+  assert.equal(week49.totalManHours, 260.5);
+  assert.equal(week49.totalSquareMeters, 100);
+  assert.equal(week49.uniqueEmployeesCount, 7);
+  const w49Roman = week49.employeeSummaries.find((e) => e.employeeName === 'Роман');
+  const w49Yurovych = week49.employeeSummaries.find((e) => e.employeeName === 'Юрович');
+  assert.equal(w49Roman?.totalHours, 35);
+  assert.equal(w49Roman?.totalSquareMeters, 15);
+  assert.equal(w49Yurovych?.totalHours, 42);
+  assert.equal(w49Yurovych?.totalSquareMeters, 15);
+
+  const week50 = calculateWeekSummary(new Date(2026, 11, 7), archive);
+  assert.equal(week50.totalManHours, 56);
+  assert.equal(week50.totalSquareMeters, 67);
+  assert.equal(week50.uniqueEmployeesCount, 5);
+  const w50Roman = week50.employeeSummaries.find((e) => e.employeeName === 'Роман');
+  const w50Ruslan = week50.employeeSummaries.find((e) => e.employeeName === 'Руслан');
+  assert.equal(w50Roman?.totalHours, 16);
+  assert.equal(w50Roman?.totalSquareMeters, 13.6);
+  assert.equal(w50Ruslan?.totalHours, 0);
+  assert.equal(w50Ruslan?.totalSquareMeters, 12.8);
+});

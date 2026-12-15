@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   Clock,
@@ -12,6 +12,7 @@ import {
   Edit2,
   Plus,
   User,
+  Trash2,
 } from 'lucide-react';
 import {
   Employee,
@@ -34,6 +35,7 @@ interface EmployeeDetailPageProps {
   onSelectEmployee: (name: string) => void;
   onUpdateRateConfig: (employeeName: string, nextConfig: EmployeeRateConfig) => void;
   onEditDayEntry: (dateStr: string, employeeName: string) => void;
+  onDeleteDayEntry: (dateStr: string, employeeName: string) => void;
   onPrint: () => void;
 }
 
@@ -55,9 +57,15 @@ export const EmployeeDetailPage: React.FC<EmployeeDetailPageProps> = ({
   onSelectEmployee,
   onUpdateRateConfig,
   onEditDayEntry,
+  onDeleteDayEntry,
   onPrint,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [confirmDeleteDate, setConfirmDeleteDate] = useState<string | null>(null);
+
+  useEffect(() => {
+    setConfirmDeleteDate(null);
+  }, [employeeName]);
 
   const employeeSummary = weekSummary.employeeSummaries.find(
     (e) => e.employeeName.trim() === employeeName.trim()
@@ -505,23 +513,61 @@ export const EmployeeDetailPage: React.FC<EmployeeDetailPageProps> = ({
                         <span className="text-slate-500 text-xs font-medium">Немає запису</span>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => onEditDayEntry(row.date, employeeName)}
-                        title={
-                          hasWork
-                            ? `Редагувати запис за ${row.dayName}`
-                            : `Додати запис за ${row.dayName}`
-                        }
-                        aria-label={
-                          hasWork
-                            ? `Редагувати запис ${employeeName} за ${row.dayName}`
-                            : `Додати запис ${employeeName} за ${row.dayName}`
-                        }
-                        className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-amber-300 border border-slate-700/80 transition cursor-pointer shrink-0 print:hidden"
-                      >
-                        {hasWork ? <Edit2 className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0 print:hidden">
+                        <button
+                          type="button"
+                          onClick={() => onEditDayEntry(row.date, employeeName)}
+                          title={
+                            hasWork
+                              ? `Редагувати запис за ${row.dayName}`
+                              : `Додати запис за ${row.dayName}`
+                          }
+                          aria-label={
+                            hasWork
+                              ? `Редагувати запис ${employeeName} за ${row.dayName}`
+                              : `Додати запис ${employeeName} за ${row.dayName}`
+                          }
+                          className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-amber-300 border border-slate-700/80 transition cursor-pointer shrink-0"
+                        >
+                          {hasWork ? <Edit2 className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                        </button>
+
+                        {hasWork && (
+                          confirmDeleteDate === row.date ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteDayEntry(row.date, employeeName);
+                                  setConfirmDeleteDate(null);
+                                }}
+                                aria-label={`Підтвердити видалення ${employeeName} за ${row.dayName}`}
+                                className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition cursor-pointer"
+                              >
+                                Так
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteDate(null)}
+                                aria-label={`Скасувати видалення ${employeeName} за ${row.dayName}`}
+                                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold transition cursor-pointer"
+                              >
+                                Ні
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteDate(row.date)}
+                              title={`Видалити запис за ${row.dayName}`}
+                              aria-label={`Видалити запис ${employeeName} за ${row.dayName}`}
+                              className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 border border-slate-700/80 hover:border-rose-500/40 transition cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )
+                        )}
+                      </div>
                     </div>
                   </td>
 

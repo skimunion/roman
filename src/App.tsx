@@ -21,7 +21,8 @@ import {
 import {
   INITIAL_EMPLOYEES,
   INITIAL_LOCATIONS,
-  getInitialWorkEntries
+  getInitialWorkEntries,
+  getArchivePhotoWorkEntries
 } from './utils/initialData';
 import { Header } from './components/Header';
 import { MainTimesheetTable } from './components/MainTimesheetTable';
@@ -34,6 +35,7 @@ import { MapPin, Sparkles, Users } from 'lucide-react';
 const STORAGE_KEY_ENTRIES = 'cicwma_exact_photo_entries_v3';
 const STORAGE_KEY_EMPLOYEES = 'cicwma_exact_photo_employees_v3';
 const STORAGE_KEY_RATES = 'cicwma_employee_rates_v1';
+const STORAGE_KEY_ARCHIVE_PHOTO_SYNCED = 'cicwma_photo_archive_2026_11_30_12_13_v1';
 
 const DEFAULT_RATE_CONFIG: EmployeeRateConfig = {
   hourlyRate: 15,
@@ -53,7 +55,19 @@ export default function App() {
       const saved = localStorage.getItem(STORAGE_KEY_ENTRIES);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) {
+          const isSynced = localStorage.getItem(STORAGE_KEY_ARCHIVE_PHOTO_SYNCED) === '1';
+          if (!isSynced) {
+            const existingKeys = new Set(
+              parsed.map((e: WorkEntry) => `${e.date}::${(e.employeeName || '').trim()}`)
+            );
+            const missingArchive = getArchivePhotoWorkEntries().filter(
+              (e) => !existingKeys.has(`${e.date}::${e.employeeName.trim()}`)
+            );
+            return [...parsed, ...missingArchive];
+          }
+          return parsed;
+        }
       }
     } catch {
       // ignore
@@ -61,13 +75,25 @@ export default function App() {
     return getInitialWorkEntries(new Date());
   });
 
-  // Load crew employees (exactly the 8 from the photo)
+  // Load crew employees (including Юрович from the added photo week)
   const [employees, setEmployees] = useState<Employee[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_EMPLOYEES);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const isSynced = localStorage.getItem(STORAGE_KEY_ARCHIVE_PHOTO_SYNCED) === '1';
+          if (!isSynced) {
+            const hasYurovych = parsed.some(
+              (emp: Employee) => (emp.name || '').trim() === 'Юрович'
+            );
+            if (!hasYurovych) {
+              const yurovychEmp = INITIAL_EMPLOYEES.find((e) => e.name === 'Юрович');
+              return yurovychEmp ? [...parsed, yurovychEmp] : parsed;
+            }
+          }
+          return parsed;
+        }
       }
     } catch {
       // ignore
@@ -89,10 +115,11 @@ export default function App() {
     return {};
   });
 
-  // Persist entries to localStorage
+  // Persist entries to localStorage and mark archive photo weeks synced
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY_ENTRIES, JSON.stringify(entries));
+      localStorage.setItem(STORAGE_KEY_ARCHIVE_PHOTO_SYNCED, '1');
     } catch {
       // ignore
     }
@@ -242,6 +269,20 @@ export default function App() {
     []
   );
 
+  // Delete entry by ID (from WorkEntryModal)
+  const handleDeleteEntry = useCallback((id: string) => {
+    setEntries((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  // Delete entry by date & employeeName (from EmployeeDetailPage)
+  const handleDeleteDayEntry = useCallback((dateStr: string, employeeName: string) => {
+    setEntries((prev) =>
+      prev.filter(
+        (item) => !(item.date === dateStr && item.employeeName.trim() === employeeName.trim())
+      )
+    );
+  }, []);
+
   // CSV Export
   const handleExportCSV = useCallback(() => {
     const csvContent = generateWeekCSV(weekSummary, entries);
@@ -267,10 +308,11 @@ export default function App() {
   const handleResetToPhoto = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY_ENTRIES);
     localStorage.removeItem(STORAGE_KEY_EMPLOYEES);
+    localStorage.setItem(STORAGE_KEY_ARCHIVE_PHOTO_SYNCED, '1');
     setEmployees(INITIAL_EMPLOYEES);
-    setEntries(getInitialWorkEntries(currentMonday));
+    setEntries(getInitialWorkEntries(new Date()));
     setSelectedEmployeeName(null);
-  }, [currentMonday]);
+  }, []);
 
   // Roster handlers
   const handleAddEmployee = useCallback((name: string, role: string) => {
@@ -305,6 +347,7 @@ export default function App() {
         onPrint={handlePrint}
         onExportCSV={handleExportCSV}
         onResetToPhoto={handleResetToPhoto}
+        employeesCount={employees.length}
       />
 
       {/* Main Content: Either General Table or Individual Employee Page */}
@@ -321,6 +364,7 @@ export default function App() {
             onSelectEmployee={(name) => setSelectedEmployeeName(name)}
             onUpdateRateConfig={handleUpdateRateConfig}
             onEditDayEntry={handleCellClick}
+            onDeleteDayEntry={handleDeleteDayEntry}
             onPrint={handlePrint}
           />
         ) : (
@@ -421,6 +465,7 @@ export default function App() {
         isOpen={isEntryModalOpen}
         onClose={() => setIsEntryModalOpen(false)}
         onSave={handleSaveEntry}
+        onDelete={handleDeleteEntry}
         initialEntry={editingEntry}
         defaultDate={modalDefaultDate}
         defaultEmployeeName={modalDefaultEmployee}

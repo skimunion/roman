@@ -26,6 +26,7 @@ interface HeaderProps {
   onPrint: () => void;
   onExportCSV: () => void;
   onResetToPhoto: () => void;
+  employeesCount?: number;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -42,6 +43,7 @@ export const Header: React.FC<HeaderProps> = ({
   onPrint,
   onExportCSV,
   onResetToPhoto,
+  employeesCount = 8,
 }) => {
   return (
     <header className="bg-[#0b1224] border-b border-slate-800 text-white sticky top-0 z-30 shadow-xl">
@@ -117,10 +119,10 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               onClick={onOpenRoster}
               className="px-3 py-2 text-xs font-semibold rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 transition cursor-pointer"
-              title="Керування списком працівників (8 майстрів)"
+              title={`Керування списком працівників (${employeesCount} майстрів)`}
             >
               <Users className="w-4 h-4 text-slate-400" />
-              <span>Бригада (8)</span>
+              <span>Бригада ({employeesCount})</span>
             </button>
 
             <button

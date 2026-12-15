@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Clock, Layers, User, Briefcase, FileText, Check, MapPin } from 'lucide-react';
+import { X, Clock, Layers, User, Briefcase, FileText, Check, MapPin, Trash2 } from 'lucide-react';
 import { WorkEntry, WorkCategory, Employee, EntryRecordType } from '../types';
 import { WORK_CATEGORIES, INITIAL_LOCATIONS } from '../utils/initialData';
 
@@ -7,6 +7,7 @@ interface WorkEntryModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (entry: Omit<WorkEntry, 'id' | 'createdAt'> & { id?: string }) => void;
+  onDelete?: (id: string) => void;
   initialEntry?: WorkEntry | null;
   defaultDate?: string;
   defaultEmployeeName?: string;
@@ -18,6 +19,7 @@ export const WorkEntryModal: React.FC<WorkEntryModalProps> = ({
   isOpen,
   onClose,
   onSave,
+  onDelete,
   initialEntry,
   defaultDate,
   defaultEmployeeName,
@@ -35,12 +37,14 @@ export const WorkEntryModal: React.FC<WorkEntryModalProps> = ({
   const [taskDescription, setTaskDescription] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
+  const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
 
   const allAvailableLocations = Array.from(
     new Set([...INITIAL_LOCATIONS, ...existingLocations])
   );
 
   useEffect(() => {
+    setConfirmDelete(false);
     if (initialEntry) {
       setDate(initialEntry.date);
       setEmployeeName(initialEntry.employeeName);
@@ -518,21 +522,59 @@ export const WorkEntryModal: React.FC<WorkEntryModalProps> = ({
           </div>
 
           {/* Footer Buttons */}
-          <div className="pt-4 border-t border-slate-800 flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
-            >
-              Скасувати
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-bold flex items-center gap-2 shadow-lg shadow-amber-500/20 transition cursor-pointer"
-            >
-              <Check className="w-4 h-4 stroke-[3]" />
-              <span>{initialEntry ? 'Оновити запис' : 'Зберегти запис'}</span>
-            </button>
+          <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              {initialEntry && onDelete && (
+                confirmDelete ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDelete(initialEntry.id);
+                        onClose();
+                      }}
+                      className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-rose-600/20 transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Підтвердити видалення</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                    >
+                      Ні
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:text-rose-200 hover:bg-rose-500/15 border border-rose-500/30 flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Видалити запис</span>
+                  </button>
+                )
+              )}
+            </div>
+
+            <div className="flex items-center gap-3 ml-auto">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+              >
+                Скасувати
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-bold flex items-center gap-2 shadow-lg shadow-amber-500/20 transition cursor-pointer"
+              >
+                <Check className="w-4 h-4 stroke-[3]" />
+                <span>{initialEntry ? 'Оновити запис' : 'Зберегти запис'}</span>
+              </button>
+            </div>
           </div>
         </form>
       </div>
