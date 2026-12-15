@@ -36,10 +36,11 @@ const STORAGE_KEY_ENTRIES = 'cicwma_exact_photo_entries_v3';
 const STORAGE_KEY_EMPLOYEES = 'cicwma_exact_photo_employees_v3';
 const STORAGE_KEY_RATES = 'cicwma_employee_rates_v1';
 const STORAGE_KEY_ARCHIVE_PHOTO_SYNCED = 'cicwma_photo_archive_2026_11_30_12_13_v1';
+const STORAGE_KEY_SQM_RATE_40_SYNCED = 'cicwma_default_sqm_rate_40_v1';
 
 const DEFAULT_RATE_CONFIG: EmployeeRateConfig = {
   hourlyRate: 15,
-  sqmRate: 20,
+  sqmRate: 40,
   currency: '€',
   dailyOverrides: {},
 };
@@ -107,7 +108,21 @@ export default function App() {
       const saved = localStorage.getItem(STORAGE_KEY_RATES);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object') {
+          const isSqm40Synced = localStorage.getItem(STORAGE_KEY_SQM_RATE_40_SYNCED) === '1';
+          if (!isSqm40Synced) {
+            const migrated: Record<string, EmployeeRateConfig> = {};
+            for (const [key, cfg] of Object.entries(parsed)) {
+              if (cfg && typeof cfg === 'object') {
+                const typed = cfg as EmployeeRateConfig;
+                migrated[key] =
+                  typed.sqmRate === 20 ? { ...typed, sqmRate: 40 } : typed;
+              }
+            }
+            return migrated;
+          }
+          return parsed;
+        }
       }
     } catch {
       // ignore
@@ -138,6 +153,7 @@ export default function App() {
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY_RATES, JSON.stringify(employeeRates));
+      localStorage.setItem(STORAGE_KEY_SQM_RATE_40_SYNCED, '1');
     } catch {
       // ignore
     }
