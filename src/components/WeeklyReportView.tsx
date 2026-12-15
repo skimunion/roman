@@ -71,7 +71,7 @@ export const WeeklyReportView: React.FC<WeeklyReportViewProps> = ({
             <div className="flex items-center gap-3">
               <div className="w-14 h-14 rounded-xl bg-white border border-amber-500/40 p-1 flex items-center justify-center shadow-sm overflow-hidden shrink-0 print:border-gray-400">
                 <img
-                  src="/logo.png"
+                  src="./logo.png"
                   alt="CICWMA Logo"
                   className="w-full h-full object-contain"
                 />

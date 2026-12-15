@@ -52,7 +52,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex items-center space-x-3.5">
             <div className="h-12 w-12 rounded-xl bg-white/95 border border-amber-500/40 p-1 flex items-center justify-center shadow-lg shadow-amber-500/15 overflow-hidden shrink-0">
               <img
-                src="/logo.png"
+                src="./logo.png"
                 alt="CICWMA Logo"
                 className="w-full h-full object-contain"
               />

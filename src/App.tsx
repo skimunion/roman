@@ -327,7 +327,7 @@ export default function App() {
       {/* Footer */}
       <footer className="border-t border-slate-900 bg-[#070b16] py-4 text-center text-xs text-slate-500 print:hidden flex items-center justify-center gap-2">
         <img
-          src="/logo.png"
+          src="./logo.png"
           alt="CICWMA Logo"
           className="w-5 h-5 object-contain rounded bg-white/95 p-0.5"
         />
