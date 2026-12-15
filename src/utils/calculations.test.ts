@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   calculateDaySummary,
   calculateWeekSummary,
-  round
+  calculateEmployeePayoutSummary,
 } from './calculations';
 import { WorkEntry } from '../types';
 
@@ -16,7 +16,7 @@ test('години та квадратні метри є повністю нез
       date: '2026-11-02',
       employeeName: 'Олександр Мельник',
       location: 'ЖК Сонячний, Секція 1',
-      taskDescription: 'Підготовчі роботи та прийом матеріалів',
+      hoursDescription: 'Підготовчі роботи та прийом матеріалів',
       category: 'Загальнобудівельні роботи',
       recordType: 'hours_only',
       hoursWorked: 8,
@@ -42,6 +42,7 @@ test('години та квадратні метри є повністю нез
       date: '2026-11-02',
       employeeName: 'Дмитро Кравченко',
       location: 'БЦ Панорама',
+      hoursDescription: 'Підготовка основи',
       taskDescription: 'Бетонна стяжка',
       category: 'Бетон та фундамент',
       recordType: 'both',
@@ -64,7 +65,7 @@ test('години та квадратні метри є повністю нез
   assert.equal(summary.locationsCount, 3);
 });
 
-test('calculateWeekSummary виконує два окремих розрахунки за тиждень та групує за локаціями', () => {
+test('calculateWeekSummary виконує два окремих розрахунки за тиждень та групує за локаціями і описами годин', () => {
   const monday = new Date(2026, 10, 2);
   const entries: WorkEntry[] = [
     // Пн: 8 годин, 20 м² на Об'єкті А
@@ -73,6 +74,7 @@ test('calculateWeekSummary виконує два окремих розрахун
       date: '2026-11-02',
       employeeName: 'Олександр Мельник',
       location: 'ЖК Сонячний',
+      hoursDescription: 'Підготовка розчину',
       taskDescription: 'Цегляна кладка',
       category: 'Мурування та кладка',
       hoursWorked: 8,
@@ -85,7 +87,7 @@ test('calculateWeekSummary виконує два окремих розрахун
       date: '2026-11-03',
       employeeName: 'Олександр Мельник',
       location: 'Котеджне містечко',
-      taskDescription: 'Монтаж риштування',
+      hoursDescription: 'Монтаж риштування',
       category: 'Загальнобудівельні роботи',
       hoursWorked: 8,
       squareMeters: 0,
@@ -137,9 +139,73 @@ test('calculateWeekSummary виконує два окремих розрахун
   const tuesdaySummary = weekSummary.days.find((d) => d.date === '2026-11-03');
   assert.deepEqual(tuesdaySummary?.locations, ['Котеджне містечко']);
 
-  // Перевірка прив'язки локації до працівника
+  // Перевірка прив'язки локації та опису годин до працівника
   const empMelnyk = weekSummary.employeeSummaries.find((e) => e.employeeName === 'Олександр Мельник');
   assert.deepEqual(empMelnyk?.dayLocations['2026-11-02'], ['ЖК Сонячний']);
   assert.deepEqual(empMelnyk?.dayLocations['2026-11-03'], ['Котеджне містечко']);
+  assert.deepEqual(empMelnyk?.dayHoursDescriptions['2026-11-02'], ['Підготовка розчину']);
+  assert.deepEqual(empMelnyk?.dayHoursDescriptions['2026-11-03'], ['Монтаж риштування']);
+});
+
+test('calculateEmployeePayoutSummary рахує денні множники, перевизначення та формує математичний вираз кожного дня', () => {
+  const monday = new Date(2026, 10, 2);
+  const entries: WorkEntry[] = [
+    {
+      id: 'r1',
+      date: '2026-11-02',
+      employeeName: 'Роман',
+      location: 'Genk Турки',
+      hoursDescription: 'Демонтаж',
+      category: 'Загальнобудівельні роботи',
+      hoursWorked: 10,
+      squareMeters: 0,
+      createdAt: 1,
+    },
+    {
+      id: 'r2',
+      date: '2026-11-03',
+      employeeName: 'Роман',
+      location: 'Genk Турки',
+      hoursDescription: 'Підготовка',
+      taskDescription: 'Стіни',
+      category: 'Мурування та кладка',
+      hoursWorked: 5,
+      squareMeters: 16.5,
+      createdAt: 2,
+    },
+  ];
+
+  const weekSummary = calculateWeekSummary(monday, entries);
+  const romanSummary = weekSummary.employeeSummaries.find((e) => e.employeeName === 'Роман');
+
+  const payout = calculateEmployeePayoutSummary(weekSummary.days, romanSummary, {
+    hourlyRate: 15,
+    sqmRate: 20,
+    currency: '€',
+    dailyOverrides: {
+      '2026-11-02': { hourlyRate: 18 },
+    },
+  });
+
+  // Пн: 10 год * 18 (перевизначено) = 180 €
+  const monRow = payout.dailyRows.find((r) => r.date === '2026-11-02')!;
+  assert.equal(monRow.hourlyRate, 18);
+  assert.equal(monRow.isHourlyOverridden, true);
+  assert.equal(monRow.dayTotal, 180);
+  assert.equal(monRow.fullExpression, '10 год × 18 = 180 €');
+  assert.deepEqual(monRow.hoursDescriptions, ['Демонтаж']);
+
+  // Вт: 5 год * 15 + 16.5 м² * 20 = 75 + 330 = 405 €
+  const tueRow = payout.dailyRows.find((r) => r.date === '2026-11-03')!;
+  assert.equal(tueRow.hoursTotal, 75);
+  assert.equal(tueRow.sqmTotal, 330);
+  assert.equal(tueRow.dayTotal, 405);
+  assert.equal(tueRow.fullExpression, '5 год × 15 + 16.5 м² × 20 = 405 €');
+
+  // Загалом за тиждень: 180 + 405 = 585 €
+  assert.equal(payout.hoursPayoutTotal, 255);
+  assert.equal(payout.sqmPayoutTotal, 330);
+  assert.equal(payout.grandTotal, 585);
+  assert.equal(payout.weeklySumExpression, '180 + 405 = 585 €');
 });
 

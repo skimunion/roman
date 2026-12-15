@@ -1,0 +1,675 @@
+import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  Clock,
+  Layers,
+  MapPin,
+  Calculator,
+  RotateCcw,
+  Copy,
+  Check,
+  Printer,
+  Edit2,
+  Plus,
+  User,
+} from 'lucide-react';
+import {
+  Employee,
+  EmployeeRateConfig,
+  WeekSummary,
+} from '../types';
+import {
+  calculateEmployeePayoutSummary,
+  formatHours,
+  formatSquareMeters,
+  formatMoneyNumber,
+} from '../utils/calculations';
+
+interface EmployeeDetailPageProps {
+  employeeName: string;
+  employees: Employee[];
+  weekSummary: WeekSummary;
+  rateConfig: EmployeeRateConfig;
+  onBack: () => void;
+  onSelectEmployee: (name: string) => void;
+  onUpdateRateConfig: (employeeName: string, nextConfig: EmployeeRateConfig) => void;
+  onEditDayEntry: (dateStr: string, employeeName: string) => void;
+  onPrint: () => void;
+}
+
+const CURRENCIES = ['€', 'грн', '$', 'zł'];
+
+function parseDecimalInput(raw: string): number {
+  const normalized = raw.replace(',', '.').trim();
+  if (!normalized) return 0;
+  const parsed = parseFloat(normalized);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+export const EmployeeDetailPage: React.FC<EmployeeDetailPageProps> = ({
+  employeeName,
+  employees,
+  weekSummary,
+  rateConfig,
+  onBack,
+  onSelectEmployee,
+  onUpdateRateConfig,
+  onEditDayEntry,
+  onPrint,
+}) => {
+  const [copied, setCopied] = useState(false);
+
+  const employeeSummary = weekSummary.employeeSummaries.find(
+    (e) => e.employeeName.trim() === employeeName.trim()
+  );
+
+  const employeeRecord = employees.find(
+    (e) => e.name.trim() === employeeName.trim()
+  );
+
+  const payout = calculateEmployeePayoutSummary(
+    weekSummary.days,
+    employeeSummary,
+    rateConfig
+  );
+
+  const handleDefaultHourlyChange = (raw: string) => {
+    const val = parseDecimalInput(raw);
+    onUpdateRateConfig(employeeName, {
+      ...rateConfig,
+      hourlyRate: val,
+    });
+  };
+
+  const handleDefaultSqmChange = (raw: string) => {
+    const val = parseDecimalInput(raw);
+    onUpdateRateConfig(employeeName, {
+      ...rateConfig,
+      sqmRate: val,
+    });
+  };
+
+  const handleCurrencyChange = (currency: string) => {
+    onUpdateRateConfig(employeeName, {
+      ...rateConfig,
+      currency,
+    });
+  };
+
+  const handleDayOverrideChange = (
+    date: string,
+    field: 'hourlyRate' | 'sqmRate',
+    raw: string
+  ) => {
+    const nextOverrides = { ...(rateConfig.dailyOverrides || {}) };
+    const currentDay = { ...(nextOverrides[date] || {}) };
+
+    if (raw.trim() === '') {
+      delete currentDay[field];
+    } else {
+      currentDay[field] = parseDecimalInput(raw);
+    }
+
+    if (currentDay.hourlyRate === undefined && currentDay.sqmRate === undefined) {
+      delete nextOverrides[date];
+    } else {
+      nextOverrides[date] = currentDay;
+    }
+
+    onUpdateRateConfig(employeeName, {
+      ...rateConfig,
+      dailyOverrides: nextOverrides,
+    });
+  };
+
+  const handleResetDayOverride = (date: string) => {
+    if (!rateConfig.dailyOverrides?.[date]) return;
+    const nextOverrides = { ...rateConfig.dailyOverrides };
+    delete nextOverrides[date];
+    onUpdateRateConfig(employeeName, {
+      ...rateConfig,
+      dailyOverrides: nextOverrides,
+    });
+  };
+
+  const handleResetAllOverrides = () => {
+    onUpdateRateConfig(employeeName, {
+      ...rateConfig,
+      dailyOverrides: {},
+    });
+  };
+
+  const handleCopyReport = async () => {
+    const lines: string[] = [
+      `CICWMA • Розрахунок працівника: ${employeeName}`,
+      `Тиждень №${weekSummary.weekNumber} (${weekSummary.formattedRange})`,
+      `Базові ставки: ${formatMoneyNumber(rateConfig.hourlyRate)} ${payout.currency}/год | ${formatMoneyNumber(rateConfig.sqmRate)} ${payout.currency}/м²`,
+      '',
+    ];
+
+    payout.dailyRows.forEach((row) => {
+      if (row.hours > 0 || row.sqm > 0) {
+        const descParts: string[] = [];
+        if (row.hoursDescriptions.length > 0) descParts.push(row.hoursDescriptions.join(', '));
+        if (row.tasks.length > 0) descParts.push(row.tasks.join(', '));
+        const locStr = row.locations.length > 0 ? ` [${row.locations.join(', ')}]` : '';
+        const descStr = descParts.length > 0 ? ` (${descParts.join('; ')})` : '';
+        lines.push(`${row.dayName} (${row.displayDate})${locStr}${descStr}: ${row.fullExpression}`);
+      }
+    });
+
+    lines.push('');
+    lines.push(`Всього годин: ${formatHours(payout.totalHours)} год → ${formatMoneyNumber(payout.hoursPayoutTotal)} ${payout.currency}`);
+    lines.push(`Всього збудовано: ${formatSquareMeters(payout.totalSquareMeters)} м² → ${formatMoneyNumber(payout.sqmPayoutTotal)} ${payout.currency}`);
+    lines.push(`Підсумок по днях: ${payout.weeklySumExpression}`);
+    lines.push(`РАЗОМ ЗА ТИЖДЕНЬ: ${formatMoneyNumber(payout.grandTotal)} ${payout.currency}`);
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard fallback ignored cleanly
+    }
+  };
+
+  const hasAnyDayOverride =
+    Boolean(rateConfig.dailyOverrides) &&
+    Object.keys(rateConfig.dailyOverrides || {}).length > 0;
+
+  return (
+    <div className="space-y-6">
+      {/* Top Bar: Back Button + Employee Switcher */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-[#090e1c] border border-slate-800/90 rounded-2xl p-4 shadow-xl print:hidden">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-white text-sm font-bold border border-slate-700 transition cursor-pointer self-start"
+        >
+          <ArrowLeft className="w-4 h-4 text-amber-400" />
+          <span>Назад до загальної таблиці</span>
+        </button>
+
+        {/* Quick Switcher for All Employees */}
+        <nav aria-label="Перемикач працівників" className="flex flex-wrap items-center gap-1.5">
+          {employees.map((emp) => {
+            const isActive = emp.name.trim() === employeeName.trim();
+            return (
+              <button
+                key={emp.id}
+                type="button"
+                onClick={() => onSelectEmployee(emp.name)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  isActive
+                    ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                    : 'bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
+                }`}
+              >
+                {emp.name}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Employee Header & Default Rate Multipliers */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        {/* Left: Employee Overview */}
+        <div className="xl:col-span-5 bg-[#090e1c] border border-slate-800/90 rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+          <div>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+                  <User className="w-6 h-6 text-amber-400" />
+                </div>
+                <div>
+                  <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+                    {employeeName}
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {employeeRecord?.role || 'Працівник бригади'} • Тиждень №{weekSummary.weekNumber} ({weekSummary.formattedRange})
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 print:hidden">
+                <button
+                  type="button"
+                  onClick={handleCopyReport}
+                  title="Копіювати вираз і розрахунок"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition cursor-pointer"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-emerald-300">Скопійовано</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Копіювати</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onPrint}
+                  title="Друк сторінки працівника"
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 mt-5 pt-4 border-t border-slate-800/80">
+              <div className="bg-[#070b16] border border-slate-800/80 rounded-xl p-3">
+                <span className="text-[11px] text-slate-400 block">Робочих днів</span>
+                <span className="text-lg font-black text-white mt-0.5 block">
+                  {employeeSummary?.daysWorkedCount || 0}
+                </span>
+              </div>
+              <div className="bg-[#070b16] border border-amber-500/20 rounded-xl p-3">
+                <span className="text-[11px] text-amber-300/80 block">Всього годин</span>
+                <span className="text-lg font-black text-amber-400 mt-0.5 block">
+                  {formatHours(payout.totalHours)} год.
+                </span>
+              </div>
+              <div className="bg-[#070b16] border border-emerald-500/20 rounded-xl p-3">
+                <span className="text-[11px] text-emerald-300/80 block">Всього м²</span>
+                <span className="text-lg font-black text-emerald-400 mt-0.5 block">
+                  {formatSquareMeters(payout.totalSquareMeters)} м²
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Multiplier Controls (Сума за одиницю) */}
+        <div className="xl:col-span-7 bg-[#090e1c] border border-slate-800/90 rounded-2xl p-5 shadow-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <div className="flex items-center gap-2">
+              <Calculator className="w-5 h-5 text-amber-400" />
+              <h3 className="text-sm sm:text-base font-extrabold text-white">
+                Множення денних результатів на суму (базова ставка працівника)
+              </h3>
+            </div>
+
+            {/* Currency Switcher */}
+            <div className="flex items-center gap-1 bg-[#070b16] p-1 rounded-xl border border-slate-800 self-start">
+              <span className="text-[11px] text-slate-400 px-2">Валюта:</span>
+              {CURRENCIES.map((cur) => (
+                <button
+                  key={cur}
+                  type="button"
+                  onClick={() => handleCurrencyChange(cur)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    payout.currency === cur
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  {cur}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Rate per Hour */}
+            <div className="bg-[#070b16] border border-amber-500/30 rounded-xl p-3.5">
+              <label
+                htmlFor="default-hourly-rate"
+                className="block text-xs font-bold text-amber-300 mb-1.5 flex items-center gap-1.5"
+              >
+                <Clock className="w-3.5 h-3.5 text-amber-400" />
+                Сума за 1 годину ({payout.currency}/год)
+              </label>
+              <input
+                id="default-hourly-rate"
+                type="number"
+                step="0.5"
+                min="0"
+                value={rateConfig.hourlyRate}
+                onChange={(e) => handleDefaultHourlyChange(e.target.value)}
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-base font-black text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+              <div className="flex flex-wrap gap-1 mt-2">
+                {[10, 12, 15, 18, 20, 25].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() =>
+                      onUpdateRateConfig(employeeName, { ...rateConfig, hourlyRate: preset })
+                    }
+                    className={`px-2 py-0.5 rounded text-[11px] font-bold transition cursor-pointer ${
+                      rateConfig.hourlyRate === preset
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:text-amber-300'
+                    }`}
+                  >
+                    ×{preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Rate per Square Meter */}
+            <div className="bg-[#070b16] border border-emerald-500/30 rounded-xl p-3.5">
+              <label
+                htmlFor="default-sqm-rate"
+                className="block text-xs font-bold text-emerald-300 mb-1.5 flex items-center gap-1.5"
+              >
+                <Layers className="w-3.5 h-3.5 text-emerald-400" />
+                Сума за 1 м² ({payout.currency}/м²)
+              </label>
+              <input
+                id="default-sqm-rate"
+                type="number"
+                step="0.5"
+                min="0"
+                value={rateConfig.sqmRate}
+                onChange={(e) => handleDefaultSqmChange(e.target.value)}
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-base font-black text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <div className="flex flex-wrap gap-1 mt-2">
+                {[10, 15, 20, 25, 30, 40].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() =>
+                      onUpdateRateConfig(employeeName, { ...rateConfig, sqmRate: preset })
+                    }
+                    className={`px-2 py-0.5 rounded text-[11px] font-bold transition cursor-pointer ${
+                      rateConfig.sqmRate === preset
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:text-emerald-300'
+                    }`}
+                  >
+                    ×{preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+            <span>
+              Можна також змінити суму множення окремо для будь-якого дня у таблиці нижче.
+            </span>
+            {hasAnyDayOverride && (
+              <button
+                type="button"
+                onClick={handleResetAllOverrides}
+                className="inline-flex items-center gap-1 text-amber-300 hover:text-amber-200 font-semibold cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Скинути денні зміни ставок</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Daily Results & Expression Table */}
+      <div className="w-full overflow-x-auto rounded-2xl border border-slate-800/90 bg-[#090e1c] shadow-2xl">
+        <table className="w-full min-w-[980px] text-left border-collapse">
+          <thead>
+            <tr className="border-b border-slate-800 bg-[#0b1224] text-slate-300">
+              <th className="py-3.5 px-5 text-xs sm:text-sm font-black text-white whitespace-nowrap">
+                День / Об'єкт
+              </th>
+              <th className="py-3.5 px-4 text-left text-xs sm:text-sm font-black text-white border-l border-slate-800/80">
+                Денний результат
+              </th>
+              <th className="py-3.5 px-3 text-center text-xs sm:text-sm font-black text-amber-400 border-l border-slate-800/80 w-[135px]">
+                × за 1 год ({payout.currency})
+              </th>
+              <th className="py-3.5 px-3 text-center text-xs sm:text-sm font-black text-emerald-400 border-l border-slate-800/80 w-[135px]">
+                × за 1 м² ({payout.currency})
+              </th>
+              <th className="py-3.5 px-5 text-left text-xs sm:text-sm font-black text-sky-300 border-l border-slate-800/80">
+                Вираз розрахунку за день
+              </th>
+              <th className="py-3.5 px-5 text-right text-xs sm:text-sm font-black text-white border-l border-slate-800/80 whitespace-nowrap">
+                Сума за день
+              </th>
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-slate-800/60">
+            {payout.dailyRows.map((row) => {
+              const hasWork = row.hours > 0 || row.sqm > 0;
+              const isOverridden = row.isHourlyOverridden || row.isSqmOverridden;
+
+              return (
+                <tr
+                  key={row.date}
+                  className={`transition-colors ${
+                    hasWork ? 'hover:bg-slate-800/25' : 'opacity-65 hover:bg-slate-900/60'
+                  }`}
+                >
+                  {/* Day & Locations */}
+                  <td className="py-3.5 px-5 align-top whitespace-nowrap">
+                    <div className="font-extrabold text-sm text-white">
+                      {row.dayName}
+                    </div>
+                    <div className="text-xs font-bold text-amber-400 mt-0.5">
+                      {row.displayDate}
+                    </div>
+                    {row.locations.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {row.locations.map((loc, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-950/80 text-sky-300 border border-sky-500/30"
+                          >
+                            <MapPin className="w-3 h-3 text-sky-400" />
+                            {loc}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </td>
+
+                  {/* Daily Result (Hours + Descriptions, SQM + Tasks) */}
+                  <td className="py-3.5 px-4 border-l border-slate-800/80 align-top">
+                    <div className="flex items-start justify-between gap-2">
+                      {hasWork ? (
+                        <div className="space-y-1.5">
+                          {row.hours > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-black text-amber-400 text-sm sm:text-base">
+                                {formatHours(row.hours)} год
+                              </span>
+                              {row.hoursDescriptions.length > 0 && (
+                                <span className="px-2 py-0.5 text-[11px] font-bold text-amber-200 bg-amber-950/80 rounded border border-amber-500/40">
+                                  {row.hoursDescriptions.join(', ')}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {row.sqm > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-black text-emerald-400 text-sm sm:text-base">
+                                {formatSquareMeters(row.sqm)} м²
+                              </span>
+                              {row.tasks.length > 0 && (
+                                <span className="px-2 py-0.5 text-[11px] font-bold text-emerald-200 bg-emerald-950/80 rounded border border-emerald-500/40">
+                                  {row.tasks.join(', ')}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-500 text-xs font-medium">Немає запису</span>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onEditDayEntry(row.date, employeeName)}
+                        title={
+                          hasWork
+                            ? `Редагувати запис за ${row.dayName}`
+                            : `Додати запис за ${row.dayName}`
+                        }
+                        aria-label={
+                          hasWork
+                            ? `Редагувати запис ${employeeName} за ${row.dayName}`
+                            : `Додати запис ${employeeName} за ${row.dayName}`
+                        }
+                        className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-amber-300 border border-slate-700/80 transition cursor-pointer shrink-0 print:hidden"
+                      >
+                        {hasWork ? <Edit2 className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </td>
+
+                  {/* Per-day Hourly Multiplier */}
+                  <td className="py-3.5 px-3 border-l border-slate-800/80 align-top text-center">
+                    <div className="flex flex-col items-center gap-1">
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        aria-label={`Множник годин ${row.dayName}`}
+                        value={
+                          row.isHourlyOverridden
+                            ? rateConfig.dailyOverrides?.[row.date]?.hourlyRate ?? ''
+                            : rateConfig.hourlyRate
+                        }
+                        onChange={(e) =>
+                          handleDayOverrideChange(row.date, 'hourlyRate', e.target.value)
+                        }
+                        disabled={row.hours === 0}
+                        className={`w-24 text-center rounded-lg px-2 py-1.5 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-500 ${
+                          row.hours === 0
+                            ? 'bg-slate-950/40 border border-slate-800/60 text-slate-600 cursor-not-allowed'
+                            : row.isHourlyOverridden
+                            ? 'bg-amber-950/60 border border-amber-400 text-amber-200'
+                            : 'bg-slate-900 border border-slate-700 text-amber-300'
+                        }`}
+                      />
+                      {row.isHourlyOverridden && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetDayOverride(row.date)}
+                          className="text-[10px] text-amber-400 hover:underline cursor-pointer print:hidden"
+                        >
+                          базова ({formatMoneyNumber(rateConfig.hourlyRate)})
+                        </button>
+                      )}
+                    </div>
+                  </td>
+
+                  {/* Per-day SQM Multiplier */}
+                  <td className="py-3.5 px-3 border-l border-slate-800/80 align-top text-center">
+                    <div className="flex flex-col items-center gap-1">
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        aria-label={`Множник м² ${row.dayName}`}
+                        value={
+                          row.isSqmOverridden
+                            ? rateConfig.dailyOverrides?.[row.date]?.sqmRate ?? ''
+                            : rateConfig.sqmRate
+                        }
+                        onChange={(e) =>
+                          handleDayOverrideChange(row.date, 'sqmRate', e.target.value)
+                        }
+                        disabled={row.sqm === 0}
+                        className={`w-24 text-center rounded-lg px-2 py-1.5 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                          row.sqm === 0
+                            ? 'bg-slate-950/40 border border-slate-800/60 text-slate-600 cursor-not-allowed'
+                            : row.isSqmOverridden
+                            ? 'bg-emerald-950/60 border border-emerald-400 text-emerald-200'
+                            : 'bg-slate-900 border border-slate-700 text-emerald-300'
+                        }`}
+                      />
+                      {isOverridden && row.isSqmOverridden && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetDayOverride(row.date)}
+                          className="text-[10px] text-emerald-400 hover:underline cursor-pointer print:hidden"
+                        >
+                          базова ({formatMoneyNumber(rateConfig.sqmRate)})
+                        </button>
+                      )}
+                    </div>
+                  </td>
+
+                  {/* Daily Math Expression */}
+                  <td className="py-3.5 px-5 border-l border-slate-800/80 align-top">
+                    {hasWork ? (
+                      <div className="space-y-1 font-mono text-xs sm:text-sm">
+                        {row.hoursExpression && (
+                          <div className="text-amber-200 bg-amber-950/40 border border-amber-500/25 rounded-lg px-2.5 py-1 inline-block mr-2">
+                            {row.hoursExpression}
+                          </div>
+                        )}
+                        {row.sqmExpression && (
+                          <div className="text-emerald-200 bg-emerald-950/40 border border-emerald-500/25 rounded-lg px-2.5 py-1 inline-block">
+                            {row.sqmExpression}
+                          </div>
+                        )}
+                        {row.hours > 0 && row.sqm > 0 && (
+                          <div className="text-xs font-semibold text-sky-300 pt-0.5">
+                            Вираз дня: {row.fullExpression}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-slate-600 text-sm">—</span>
+                    )}
+                  </td>
+
+                  {/* Day Total Amount */}
+                  <td className="py-3.5 px-5 border-l border-slate-800/80 align-top text-right whitespace-nowrap">
+                    {hasWork ? (
+                      <span className="text-base sm:text-lg font-black text-white">
+                        {formatMoneyNumber(row.dayTotal)} {payout.currency}
+                      </span>
+                    ) : (
+                      <span className="text-slate-600 text-sm">—</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+
+          {/* Weekly Totals Footer */}
+          <tfoot>
+            <tr className="border-t-2 border-slate-700 bg-[#080d1a]">
+              <td colSpan={4} className="py-4 px-5 align-middle">
+                <div className="space-y-1">
+                  <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                    Загальний тижневий вираз ({employeeName}):
+                  </div>
+                  <div className="font-mono text-sm sm:text-base font-bold text-sky-300">
+                    {payout.weeklySumExpression}
+                  </div>
+                  <div className="flex flex-wrap gap-4 pt-1 text-xs">
+                    <span className="text-amber-300 font-semibold">
+                      За години: {formatHours(payout.totalHours)} год = {formatMoneyNumber(payout.hoursPayoutTotal)} {payout.currency}
+                    </span>
+                    <span className="text-emerald-300 font-semibold">
+                      За м²: {formatSquareMeters(payout.totalSquareMeters)} м² = {formatMoneyNumber(payout.sqmPayoutTotal)} {payout.currency}
+                    </span>
+                  </div>
+                </div>
+              </td>
+              <td className="py-4 px-5 text-right text-sm font-black text-slate-300 uppercase tracking-wider border-l border-slate-800/80 align-middle">
+                РАЗОМ ЗА ТИЖДЕНЬ:
+              </td>
+              <td className="py-4 px-5 text-right text-xl sm:text-2xl font-black text-amber-400 border-l border-slate-800/80 whitespace-nowrap align-middle">
+                {formatMoneyNumber(payout.grandTotal)} {payout.currency}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  );
+};

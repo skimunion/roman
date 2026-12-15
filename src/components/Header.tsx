@@ -164,7 +164,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-slate-400">
             <span className="font-semibold text-slate-200">Табель за тиждень:</span>
-            <span>Клікніть на будь-яку клітинку щоб швидко внести або змінити години чи $м^2$</span>
+            <span>Клікніть на будь-яку клітинку щоб швидко внести або змінити години чи м²</span>
           </div>
 
           <div className="flex items-center gap-3">

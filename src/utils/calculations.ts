@@ -6,7 +6,8 @@ import {
   CategorySummary,
   LocationSummary,
   WorkCategory,
-  Employee
+  Employee,
+  EmployeeRateConfig
 } from '../types';
 import {
   getDaysOfWeek,
@@ -39,6 +40,15 @@ export function formatHours(hours: number): string {
  */
 export function formatSquareMeters(sqm: number): string {
   const rounded = round(sqm, 2);
+  return `${rounded}`;
+}
+
+/**
+ * Форматування грошового значення без зайвих нулів (напр., 150 або 150.5).
+ */
+export function formatMoneyNumber(amount: number): string {
+  const rounded = round(amount, 2);
+  if (Number.isInteger(rounded)) return `${rounded}`;
   return `${rounded}`;
 }
 
@@ -140,6 +150,7 @@ export function calculateWeekSummary(
       daySquareMeters: Record<string, number>;
       dayLocations: Record<string, string[]>;
       dayTasks: Record<string, string[]>;
+      dayHoursDescriptions: Record<string, string[]>;
     }
   >();
 
@@ -157,6 +168,7 @@ export function calculateWeekSummary(
         daySquareMeters: {},
         dayLocations: {},
         dayTasks: {},
+        dayHoursDescriptions: {},
       });
     });
   }
@@ -175,6 +187,7 @@ export function calculateWeekSummary(
         daySquareMeters: {},
         dayLocations: {},
         dayTasks: {},
+        dayHoursDescriptions: {},
       });
     }
 
@@ -183,6 +196,17 @@ export function calculateWeekSummary(
     const sqm = Number(entry.squareMeters) || 0;
     const loc = (entry.location || '').trim();
     const task = (entry.taskDescription || '').trim();
+    const hoursDesc = (entry.hoursDescription || '').trim();
+
+    // Запис опису погодинних робіт
+    if (hoursDesc) {
+      if (!rec.dayHoursDescriptions[entry.date]) {
+        rec.dayHoursDescriptions[entry.date] = [];
+      }
+      if (!rec.dayHoursDescriptions[entry.date].includes(hoursDesc)) {
+        rec.dayHoursDescriptions[entry.date].push(hoursDesc);
+      }
+    }
 
     // Запис що саме будували
     if (task) {
@@ -236,6 +260,7 @@ export function calculateWeekSummary(
       daySquareMeters: rec.daySquareMeters,
       dayLocations: rec.dayLocations,
       dayTasks: rec.dayTasks,
+      dayHoursDescriptions: rec.dayHoursDescriptions,
     }))
     .sort((a, b) => {
       const idxA = rosterOrderMap.has(a.employeeName) ? rosterOrderMap.get(a.employeeName)! : 999;
@@ -376,7 +401,7 @@ export function generateWeekCSV(weekSummary: WeekSummary, allEntries: WorkEntry[
     `# РОЗРАХУНОК 1 (Людино-години): ${weekSummary.totalManHours} год.`,
     `# РОЗРАХУНОК 2 (Збудовані квадратні метри): ${weekSummary.totalSquareMeters} м²`,
     ``,
-    `"Дата","День","Працівник","Об'єкт / Де виконуються роботи","Виконана робота","Категорія","Відпрацьовано годин (год)","Збудовано площі (м²)","Примітки"`,
+    `"Дата","День","Працівник","Об'єкт / Де виконуються роботи","Опис робіт (години)","Що саме будували (м²)","Категорія","Відпрацьовано годин (год)","Збудовано площі (м²)","Примітки"`,
   ];
 
   weekEntries.forEach((entry) => {
@@ -385,9 +410,153 @@ export function generateWeekCSV(weekSummary: WeekSummary, allEntries: WorkEntry[
     const dayName = DAY_NAMES[d.getDay()];
 
     rows.push(
-      `"${entry.date}","${dayName}","${entry.employeeName.replace(/"/g, '""')}","${(entry.location || '').replace(/"/g, '""')}","${(entry.taskDescription || '').replace(/"/g, '""')}","${entry.category}","${entry.hoursWorked || 0}","${entry.squareMeters || 0}","${(entry.notes || '').replace(/"/g, '""')}"`
+      `"${entry.date}","${dayName}","${entry.employeeName.replace(/"/g, '""')}","${(entry.location || '').replace(/"/g, '""')}","${(entry.hoursDescription || '').replace(/"/g, '""')}","${(entry.taskDescription || '').replace(/"/g, '""')}","${entry.category}","${entry.hoursWorked || 0}","${entry.squareMeters || 0}","${(entry.notes || '').replace(/"/g, '""')}"`
     );
   });
 
   return rows.join('\n');
 }
+
+export interface EmployeeDailyCalculationRow {
+  date: string;
+  dayName: string;
+  shortDayName: string;
+  displayDate: string;
+  hours: number;
+  hoursDescriptions: string[];
+  sqm: number;
+  tasks: string[];
+  locations: string[];
+  hourlyRate: number;
+  sqmRate: number;
+  isHourlyOverridden: boolean;
+  isSqmOverridden: boolean;
+  hoursTotal: number;
+  sqmTotal: number;
+  dayTotal: number;
+  hoursExpression: string | null;
+  sqmExpression: string | null;
+  fullExpression: string;
+}
+
+export interface EmployeePayoutSummary {
+  employeeName: string;
+  currency: string;
+  totalHours: number;
+  totalSquareMeters: number;
+  hoursPayoutTotal: number;
+  sqmPayoutTotal: number;
+  grandTotal: number;
+  weeklySumExpression: string;
+  dailyRows: EmployeeDailyCalculationRow[];
+}
+
+/**
+ * Обчислення щоденних результатів конкретного працівника та виразів множення на суму за кожен день.
+ */
+export function calculateEmployeePayoutSummary(
+  days: DaySummary[],
+  employeeSummary: EmployeeWeeklySummary | undefined,
+  rateConfig: EmployeeRateConfig
+): EmployeePayoutSummary {
+  const currency = rateConfig.currency || '€';
+  const defaultHourlyRate = Number(rateConfig.hourlyRate) || 0;
+  const defaultSqmRate = Number(rateConfig.sqmRate) || 0;
+  const overrides = rateConfig.dailyOverrides || {};
+
+  let hoursPayoutTotal = 0;
+  let sqmPayoutTotal = 0;
+  const dailyTotalsForExpression: string[] = [];
+
+  const dailyRows: EmployeeDailyCalculationRow[] = days.map((day) => {
+    const hours = employeeSummary?.dayHours?.[day.date] || 0;
+    const sqm = employeeSummary?.daySquareMeters?.[day.date] || 0;
+    const hoursDescriptions = employeeSummary?.dayHoursDescriptions?.[day.date] || [];
+    const tasks = employeeSummary?.dayTasks?.[day.date] || [];
+    const locations = employeeSummary?.dayLocations?.[day.date] || [];
+
+    const dayOverride = overrides[day.date];
+    const isHourlyOverridden =
+      dayOverride !== undefined && dayOverride.hourlyRate !== undefined;
+    const isSqmOverridden =
+      dayOverride !== undefined && dayOverride.sqmRate !== undefined;
+
+    const hourlyRate = isHourlyOverridden
+      ? Number(dayOverride.hourlyRate) || 0
+      : defaultHourlyRate;
+    const sqmRate = isSqmOverridden
+      ? Number(dayOverride.sqmRate) || 0
+      : defaultSqmRate;
+
+    const hoursTotal = round(hours * hourlyRate, 2);
+    const sqmTotal = round(sqm * sqmRate, 2);
+    const dayTotal = round(hoursTotal + sqmTotal, 2);
+
+    hoursPayoutTotal = round(hoursPayoutTotal + hoursTotal, 2);
+    sqmPayoutTotal = round(sqmPayoutTotal + sqmTotal, 2);
+
+    const hoursExpression =
+      hours > 0
+        ? `${formatHours(hours)} год × ${formatMoneyNumber(hourlyRate)} = ${formatMoneyNumber(hoursTotal)} ${currency}`
+        : null;
+
+    const sqmExpression =
+      sqm > 0
+        ? `${formatSquareMeters(sqm)} м² × ${formatMoneyNumber(sqmRate)} = ${formatMoneyNumber(sqmTotal)} ${currency}`
+        : null;
+
+    let fullExpression = '—';
+    if (hours > 0 && sqm > 0) {
+      fullExpression = `${formatHours(hours)} год × ${formatMoneyNumber(hourlyRate)} + ${formatSquareMeters(sqm)} м² × ${formatMoneyNumber(sqmRate)} = ${formatMoneyNumber(dayTotal)} ${currency}`;
+    } else if (hours > 0) {
+      fullExpression = hoursExpression!;
+    } else if (sqm > 0) {
+      fullExpression = sqmExpression!;
+    }
+
+    if (dayTotal > 0) {
+      dailyTotalsForExpression.push(formatMoneyNumber(dayTotal));
+    }
+
+    return {
+      date: day.date,
+      dayName: day.dayName,
+      shortDayName: day.shortDayName,
+      displayDate: day.displayDate,
+      hours,
+      hoursDescriptions,
+      sqm,
+      tasks,
+      locations,
+      hourlyRate,
+      sqmRate,
+      isHourlyOverridden,
+      isSqmOverridden,
+      hoursTotal,
+      sqmTotal,
+      dayTotal,
+      hoursExpression,
+      sqmExpression,
+      fullExpression,
+    };
+  });
+
+  const grandTotal = round(hoursPayoutTotal + sqmPayoutTotal, 2);
+  const weeklySumExpression =
+    dailyTotalsForExpression.length > 0
+      ? `${dailyTotalsForExpression.join(' + ')} = ${formatMoneyNumber(grandTotal)} ${currency}`
+      : `0 ${currency}`;
+
+  return {
+    employeeName: employeeSummary?.employeeName || '',
+    currency,
+    totalHours: employeeSummary?.totalHours || 0,
+    totalSquareMeters: employeeSummary?.totalSquareMeters || 0,
+    hoursPayoutTotal,
+    sqmPayoutTotal,
+    grandTotal,
+    weeklySumExpression,
+    dailyRows,
+  };
+}
+

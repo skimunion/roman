@@ -30,6 +30,7 @@ export const WorkEntryModal: React.FC<WorkEntryModalProps> = ({
   const [category, setCategory] = useState<WorkCategory>('Мурування та кладка');
   const [recordType, setRecordType] = useState<EntryRecordType>('both');
   const [hoursWorked, setHoursWorked] = useState<string>('8');
+  const [hoursDescription, setHoursDescription] = useState<string>('');
   const [squareMeters, setSquareMeters] = useState<string>('20');
   const [taskDescription, setTaskDescription] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
@@ -54,6 +55,7 @@ export const WorkEntryModal: React.FC<WorkEntryModalProps> = ({
             : 'both')
       );
       setHoursWorked(String(initialEntry.hoursWorked || 0));
+      setHoursDescription(initialEntry.hoursDescription || '');
       setSquareMeters(String(initialEntry.squareMeters || 0));
       setTaskDescription(initialEntry.taskDescription || '');
       setNotes(initialEntry.notes || '');
@@ -65,6 +67,7 @@ export const WorkEntryModal: React.FC<WorkEntryModalProps> = ({
       setCategory('Мурування та кладка');
       setRecordType('both');
       setHoursWorked('8');
+      setHoursDescription('');
       setSquareMeters('20');
       setTaskDescription('');
       setNotes('');
@@ -125,7 +128,8 @@ export const WorkEntryModal: React.FC<WorkEntryModalProps> = ({
       employeeId: matchedEmployee?.id,
       employeeName: employeeName.trim(),
       location: location.trim(),
-      taskDescription: taskDescription.trim() || undefined,
+      hoursDescription: recordType === 'sqm_only' ? undefined : hoursDescription.trim() || undefined,
+      taskDescription: recordType === 'hours_only' ? undefined : taskDescription.trim() || undefined,
       category,
       recordType,
       hoursWorked: numHours,
@@ -250,7 +254,7 @@ export const WorkEntryModal: React.FC<WorkEntryModalProps> = ({
                   id="work-category"
                   value={category}
                   onChange={(e) => setCategory(e.target.value as WorkCategory)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50 cursor-pointer appearance-none"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 pr-9 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50 cursor-pointer appearance-none"
                 >
                   {WORK_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -349,6 +353,50 @@ export const WorkEntryModal: React.FC<WorkEntryModalProps> = ({
                   ))}
                 </div>
               )}
+
+              {/* Опис робіт для годин (відображається в таблиці під годинами) */}
+              {recordType !== 'sqm_only' && (
+                <div className="mt-3 pt-2.5 border-t border-amber-500/25">
+                  <label htmlFor="hours-description" className="block text-xs font-bold text-amber-300 mb-1 flex items-center justify-between">
+                    <span>Опис робіт (години):</span>
+                    <span className="text-[10px] text-amber-400/80 font-normal">відображається в таблиці</span>
+                  </label>
+                  <input
+                    id="hours-description"
+                    type="text"
+                    list="hours-desc-suggestions"
+                    placeholder="напр. Підготовчі, Демонтаж, Прибирання"
+                    value={hoursDescription}
+                    onChange={(e) => setHoursDescription(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 font-medium"
+                  />
+                  <datalist id="hours-desc-suggestions">
+                    <option value="Підготовчі роботи" />
+                    <option value="Демонтаж" />
+                    <option value="Розвантаження" />
+                    <option value="Прибирання" />
+                    <option value="Монтаж риштування" />
+                    <option value="Підсобні роботи" />
+                  </datalist>
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    {['Підготовчі', 'Демонтаж', 'Розвантаження', 'Прибирання', 'Монтаж'].map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setHoursDescription(item)}
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold transition cursor-pointer border ${
+                          hoursDescription === item
+                            ? 'bg-amber-500 text-slate-950 font-bold border-amber-400 shadow-sm'
+                            : 'bg-slate-800 text-slate-300 hover:text-amber-300 border-slate-700 hover:border-amber-500/40'
+                        }`}
+                      >
+                        +{item}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {errors.hoursWorked && (
                 <p className="text-rose-400 text-xs mt-1">{errors.hoursWorked}</p>
               )}

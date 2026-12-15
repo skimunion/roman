@@ -18,7 +18,8 @@ export interface WorkEntry {
   employeeId?: string;
   employeeName: string;
   location: string; // Де виконуються роботи (Об'єкт / Локація / Ділянка)
-  taskDescription?: string; // Опис робіт (необов'язково)
+  taskDescription?: string; // Що саме будували (для м²)
+  hoursDescription?: string; // Опис робіт (для годин)
   category: WorkCategory;
   recordType?: EntryRecordType;
   hoursWorked: number; // Незалежний розрахунок 1: Години (може бути 0, якщо тільки метри)
@@ -32,6 +33,18 @@ export interface Employee {
   name: string;
   role: string;
   color?: string;
+}
+
+export interface EmployeeDailyRateOverride {
+  hourlyRate?: number;
+  sqmRate?: number;
+}
+
+export interface EmployeeRateConfig {
+  hourlyRate: number;
+  sqmRate: number;
+  currency: string;
+  dailyOverrides?: Record<string, EmployeeDailyRateOverride>; // date -> override
 }
 
 export interface DaySummary {
@@ -58,7 +71,8 @@ export interface EmployeeWeeklySummary {
   dayHours: Record<string, number>; // date -> hours
   daySquareMeters: Record<string, number>; // date -> m²
   dayLocations: Record<string, string[]>; // date -> locations
-  dayTasks: Record<string, string[]>; // date -> what was built
+  dayTasks: Record<string, string[]>; // date -> what was built (m²)
+  dayHoursDescriptions: Record<string, string[]>; // date -> description of hours worked
 }
 
 export interface CategorySummary {

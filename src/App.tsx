@@ -6,7 +6,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   WorkEntry,
-  Employee
+  Employee,
+  EmployeeRateConfig
 } from './types';
 import {
   getMondayOfWeek,
@@ -24,17 +25,27 @@ import {
 } from './utils/initialData';
 import { Header } from './components/Header';
 import { MainTimesheetTable } from './components/MainTimesheetTable';
+import { EmployeeDetailPage } from './components/EmployeeDetailPage';
 import { WorkEntryModal } from './components/WorkEntryModal';
 import { CrewRosterModal } from './components/CrewRosterModal';
 import { DatePickerModal } from './components/DatePickerModal';
-import { MapPin, Clock, Layers, Sparkles } from 'lucide-react';
+import { MapPin, Sparkles, Users } from 'lucide-react';
 
 const STORAGE_KEY_ENTRIES = 'cicwma_exact_photo_entries_v3';
 const STORAGE_KEY_EMPLOYEES = 'cicwma_exact_photo_employees_v3';
+const STORAGE_KEY_RATES = 'cicwma_employee_rates_v1';
+
+const DEFAULT_RATE_CONFIG: EmployeeRateConfig = {
+  hourlyRate: 15,
+  sqmRate: 20,
+  currency: '€',
+  dailyOverrides: {},
+};
 
 export default function App() {
   const initialMonday = useMemo(() => getMondayOfWeek(new Date()), []);
   const [currentMonday, setCurrentMonday] = useState<Date>(initialMonday);
+  const [selectedEmployeeName, setSelectedEmployeeName] = useState<string | null>(null);
 
   // Load entries from localStorage or fallback to exact data from the user's photo
   const [entries, setEntries] = useState<WorkEntry[]>(() => {
@@ -64,6 +75,20 @@ export default function App() {
     return INITIAL_EMPLOYEES;
   });
 
+  // Load per-employee rate configs
+  const [employeeRates, setEmployeeRates] = useState<Record<string, EmployeeRateConfig>>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_RATES);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  });
+
   // Persist entries to localStorage
   useEffect(() => {
     try {
@@ -81,6 +106,15 @@ export default function App() {
       // ignore
     }
   }, [employees]);
+
+  // Persist rates to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_RATES, JSON.stringify(employeeRates));
+    } catch {
+      // ignore
+    }
+  }, [employeeRates]);
 
   // Compute Weekly calculations and aggregates
   const weekSummary = useMemo(() => {
@@ -143,16 +177,31 @@ export default function App() {
   const handleOpenAddForDate = useCallback((dateStr: string) => {
     setEditingEntry(null);
     setModalDefaultDate(dateStr);
-    setModalDefaultEmployee(INITIAL_EMPLOYEES[0]?.name || 'Роман');
+    setModalDefaultEmployee(
+      selectedEmployeeName || INITIAL_EMPLOYEES[0]?.name || 'Роман'
+    );
     setIsEntryModalOpen(true);
-  }, []);
+  }, [selectedEmployeeName]);
 
   const handleOpenAddGeneric = useCallback(() => {
     setEditingEntry(null);
     setModalDefaultDate(formatDateKey(currentMonday));
-    setModalDefaultEmployee(INITIAL_EMPLOYEES[0]?.name || 'Роман');
+    setModalDefaultEmployee(
+      selectedEmployeeName || INITIAL_EMPLOYEES[0]?.name || 'Роман'
+    );
     setIsEntryModalOpen(true);
-  }, [currentMonday]);
+  }, [currentMonday, selectedEmployeeName]);
+
+  // Update employee rate config
+  const handleUpdateRateConfig = useCallback(
+    (employeeName: string, nextConfig: EmployeeRateConfig) => {
+      setEmployeeRates((prev) => ({
+        ...prev,
+        [employeeName.trim()]: nextConfig,
+      }));
+    },
+    []
+  );
 
   // Save entry (create or update)
   const handleSaveEntry = useCallback(
@@ -193,11 +242,6 @@ export default function App() {
     []
   );
 
-  // Delete entry
-  const handleDeleteEntry = useCallback((id: string) => {
-    setEntries((prev) => prev.filter((item) => item.id !== id));
-  }, []);
-
   // CSV Export
   const handleExportCSV = useCallback(() => {
     const csvContent = generateWeekCSV(weekSummary, entries);
@@ -225,6 +269,7 @@ export default function App() {
     localStorage.removeItem(STORAGE_KEY_EMPLOYEES);
     setEmployees(INITIAL_EMPLOYEES);
     setEntries(getInitialWorkEntries(currentMonday));
+    setSelectedEmployeeName(null);
   }, [currentMonday]);
 
   // Roster handlers
@@ -262,17 +307,52 @@ export default function App() {
         onResetToPhoto={handleResetToPhoto}
       />
 
-      {/* Main View - EXACT TABLE FROM THE PHOTO */}
+      {/* Main Content: Either General Table or Individual Employee Page */}
       <main className="flex-1 w-full max-w-[1700px] mx-auto px-3 sm:px-6 lg:px-8 py-6 space-y-6">
-        {/* The Exact Photo Table */}
-        <div className="space-y-3">
-          <MainTimesheetTable
-            summary={weekSummary}
-            allEntries={entries}
-            onCellClick={handleCellClick}
-            onAddEntryForDate={handleOpenAddForDate}
+        {selectedEmployeeName ? (
+          <EmployeeDetailPage
+            employeeName={selectedEmployeeName}
+            employees={employees}
+            weekSummary={weekSummary}
+            rateConfig={
+              employeeRates[selectedEmployeeName.trim()] || DEFAULT_RATE_CONFIG
+            }
+            onBack={() => setSelectedEmployeeName(null)}
+            onSelectEmployee={(name) => setSelectedEmployeeName(name)}
+            onUpdateRateConfig={handleUpdateRateConfig}
+            onEditDayEntry={handleCellClick}
+            onPrint={handlePrint}
           />
-        </div>
+        ) : (
+          <>
+            {/* Quick Employee Page Switcher Bar */}
+            <div className="flex flex-wrap items-center gap-2 bg-[#090e1c] border border-slate-800/90 rounded-2xl px-4 py-3 shadow-lg print:hidden">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-300 mr-1">
+                <Users className="w-4 h-4 text-amber-400" />
+                <span>Сторінка працівника:</span>
+              </div>
+              {employees.map((emp) => (
+                <button
+                  key={emp.id}
+                  type="button"
+                  onClick={() => setSelectedEmployeeName(emp.name)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-amber-500 text-slate-200 hover:text-slate-950 border border-slate-800 hover:border-amber-400 transition cursor-pointer"
+                >
+                  {emp.name}
+                </button>
+              ))}
+            </div>
+
+            {/* The Exact Photo Table */}
+            <div className="space-y-3">
+              <MainTimesheetTable
+                summary={weekSummary}
+                allEntries={entries}
+                onCellClick={handleCellClick}
+                onAddEntryForDate={handleOpenAddForDate}
+                onEmployeeClick={(name) => setSelectedEmployeeName(name)}
+              />
+            </div>
 
         {/* Clean Summary by Locations (Genk Турки & Louven) */}
         <div className="bg-[#0b1224] border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4 print:hidden">
@@ -322,6 +402,8 @@ export default function App() {
             ))}
           </div>
         </div>
+          </>
+        )}
       </main>
 
       {/* Footer */}
