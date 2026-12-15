@@ -1,0 +1,259 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Root workspace metadata document for an authenticated user's synced timesheet data.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the workspace owner."
+        },
+        "seeded": {
+          "type": "boolean",
+          "description": "Whether initial workspace entries and crew members have been seeded."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest workspace update."
+        }
+      },
+      "required": ["ownerId", "seeded", "createdAt", "updatedAt"]
+    },
+    "WorkEntry": {
+      "title": "WorkEntry",
+      "description": "A daily construction work entry tracking independent hours worked and square meters built.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique entry document identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Work date in YYYY-MM-DD format."
+        },
+        "employeeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Employee display name."
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Work site / object name."
+        },
+        "taskDescription": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Description of what was built (for square meters)."
+        },
+        "hoursDescription": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Description of hourly work performed."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Construction work category."
+        },
+        "recordType": {
+          "type": "string",
+          "enum": ["both", "hours_only", "sqm_only"],
+          "description": "Whether hours, square meters, or both are recorded."
+        },
+        "hoursWorked": {
+          "type": "number",
+          "description": "Hours worked (0 to 24)."
+        },
+        "squareMeters": {
+          "type": "number",
+          "description": "Square meters built (0 to 1000)."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional notes."
+        },
+        "clientCreatedAt": {
+          "type": "number",
+          "description": "Client ordering timestamp in milliseconds."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when entry was updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "date",
+        "employeeName",
+        "location",
+        "category",
+        "hoursWorked",
+        "squareMeters",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "A crew member appearing in the timesheet roster.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique employee document identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Employee display name."
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Employee specialty or role."
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Badge color identifier."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Display order index in the timesheet."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when employee was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when employee was updated."
+        }
+      },
+      "required": ["id", "ownerId", "name", "role", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "EmployeeRateConfig": {
+      "title": "EmployeeRateConfig",
+      "description": "Per-employee default and daily-overridden payout multipliers.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "employeeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Employee name these rates apply to."
+        },
+        "hourlyRate": {
+          "type": "number",
+          "description": "Default hourly rate."
+        },
+        "sqmRate": {
+          "type": "number",
+          "description": "Default square meter rate."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["€", "грн", "$", "zł"],
+          "description": "Display currency symbol."
+        },
+        "dailyOverrides": {
+          "type": "object",
+          "description": "Map of YYYY-MM-DD dates to custom hourlyRate / sqmRate overrides."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when rate config was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when rate config was updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "employeeName",
+        "hourlyRate",
+        "sqmRate",
+        "currency",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Workspace root document for a verified user."
+    },
+    "/users/{userId}/workEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/WorkEntry" },
+      "description": "User's synced work entries across devices."
+    },
+    "/users/{userId}/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "User's synced crew roster."
+    },
+    "/users/{userId}/employeeRates/{rateId}": {
+      "schema": { "$ref": "#/entities/EmployeeRateConfig" },
+      "description": "User's synced per-employee multiplier settings."
+    }
+  }
+}

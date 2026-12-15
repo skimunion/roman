@@ -7,7 +7,10 @@ import {
   CalendarDays,
   Printer,
   Download,
-  RotateCcw
+  RotateCcw,
+  LogIn,
+  LogOut,
+  Cloud
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -27,6 +30,10 @@ interface HeaderProps {
   onExportCSV: () => void;
   onResetToPhoto: () => void;
   employeesCount?: number;
+  syncUserEmail?: string | null;
+  authLoading?: boolean;
+  onSignIn?: () => void;
+  onSignOut?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -44,6 +51,10 @@ export const Header: React.FC<HeaderProps> = ({
   onExportCSV,
   onResetToPhoto,
   employeesCount = 8,
+  syncUserEmail,
+  authLoading = false,
+  onSignIn,
+  onSignOut,
 }) => {
   return (
     <header className="bg-[#0b1224] border-b border-slate-800 text-white sticky top-0 z-30 shadow-xl">
@@ -151,6 +162,39 @@ export const Header: React.FC<HeaderProps> = ({
               <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
               <span className="hidden md:inline">Зразок з фото</span>
             </button>
+
+            {syncUserEmail ? (
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-950/60 border border-emerald-500/35 text-xs">
+                <Cloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="text-emerald-200 font-semibold max-w-[140px] truncate" title={syncUserEmail}>
+                  {syncUserEmail}
+                </span>
+                {onSignOut && (
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    title="Вийти з акаунта"
+                    aria-label="Вийти з акаунта"
+                    className="p-1 rounded-lg text-slate-300 hover:text-rose-300 hover:bg-slate-800 transition cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ) : (
+              onSignIn && (
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  disabled={authLoading}
+                  className="px-3 py-2 text-xs font-bold rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                  title="Увійти через Google для збереження даних між пристроями"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Увійти (Google)</span>
+                </button>
+              )
+            )}
 
             <button
               onClick={onOpenAddEntry}

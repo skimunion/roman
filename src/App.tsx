@@ -3,7 +3,22 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { auth, signInWithGoogle, signOutUser } from './firebase';
+import {
+  ensureWorkspaceAndSeedIfEmpty,
+  subscribeToWorkspaceData,
+  createWorkEntryInCloud,
+  updateWorkEntryInCloud,
+  deleteWorkEntriesInCloud,
+  addEmployeeInCloud,
+  deleteEmployeeAndEntriesInCloud,
+  upsertEmployeeRateInCloud,
+  resetWorkspaceInCloud,
+  rateIdForEmployee,
+  toSafeDocId,
+} from './services/firestoreSync';
 import {
   WorkEntry,
   Employee,
@@ -30,7 +45,7 @@ import { EmployeeDetailPage } from './components/EmployeeDetailPage';
 import { WorkEntryModal } from './components/WorkEntryModal';
 import { CrewRosterModal } from './components/CrewRosterModal';
 import { DatePickerModal } from './components/DatePickerModal';
-import { MapPin, Sparkles, Users } from 'lucide-react';
+import { MapPin, Sparkles, Users, Cloud, LogIn } from 'lucide-react';
 
 const STORAGE_KEY_ENTRIES = 'cicwma_exact_photo_entries_v3';
 const STORAGE_KEY_EMPLOYEES = 'cicwma_exact_photo_employees_v3';
@@ -159,6 +174,104 @@ export default function App() {
     }
   }, [employeeRates]);
 
+  // Firebase Auth & Cloud Sync State
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [fatalSyncError, setFatalSyncError] = useState<Error | null>(null);
+
+  if (fatalSyncError) {
+    throw fatalSyncError;
+  }
+
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  const employeesRef = useRef(employees);
+  employeesRef.current = employees;
+  const ratesRef = useRef(employeeRates);
+  ratesRef.current = employeeRates;
+
+  const cloudEntryIdsRef = useRef<Set<string>>(new Set());
+  const cloudEmployeeIdsRef = useRef<Set<string>>(new Set());
+  const cloudRateIdsRef = useRef<Set<string>>(new Set());
+  const rateDebounceTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      setAuthLoading(false);
+    });
+    return unsubscribe;
+  }, []);
+
+  const activeUid = authUser && authUser.emailVerified ? authUser.uid : null;
+
+  useEffect(() => {
+    if (!activeUid) {
+      cloudEntryIdsRef.current = new Set();
+      cloudEmployeeIdsRef.current = new Set();
+      cloudRateIdsRef.current = new Set();
+      return;
+    }
+
+    let cancelled = false;
+    let unsubCloud: (() => void) | null = null;
+
+    (async () => {
+      try {
+        await ensureWorkspaceAndSeedIfEmpty(
+          activeUid,
+          entriesRef.current,
+          employeesRef.current,
+          ratesRef.current
+        );
+        if (cancelled) return;
+
+        unsubCloud = subscribeToWorkspaceData(activeUid, {
+          onEntries: (cloudEntries, cloudIds) => {
+            cloudEntryIdsRef.current = cloudIds;
+            setEntries(cloudEntries);
+          },
+          onEmployees: (cloudEmployees, cloudIds) => {
+            cloudEmployeeIdsRef.current = cloudIds;
+            setEmployees(cloudEmployees);
+          },
+          onRates: (cloudRates, cloudIds) => {
+            cloudRateIdsRef.current = cloudIds;
+            setEmployeeRates(cloudRates);
+          },
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setFatalSyncError(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (unsubCloud) unsubCloud();
+    };
+  }, [activeUid]);
+
+  const handleSignIn = useCallback(async () => {
+    setSyncNotice(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      setSyncNotice('Не вдалося увійти через Google. Спробуйте ще раз або перевірте дозвіл спливаючих вікон.');
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    setSyncNotice(null);
+    await signOutUser();
+  }, []);
+
   // Compute Weekly calculations and aggregates
   const weekSummary = useMemo(() => {
     return calculateWeekSummary(currentMonday, entries, employees);
@@ -235,69 +348,132 @@ export default function App() {
     setIsEntryModalOpen(true);
   }, [currentMonday, selectedEmployeeName]);
 
-  // Update employee rate config
+  // Update employee rate config (optimistic + debounced Firestore sync)
   const handleUpdateRateConfig = useCallback(
     (employeeName: string, nextConfig: EmployeeRateConfig) => {
+      const trimmedName = employeeName.trim();
       setEmployeeRates((prev) => ({
         ...prev,
-        [employeeName.trim()]: nextConfig,
+        [trimmedName]: nextConfig,
       }));
+
+      if (activeUid && trimmedName) {
+        if (rateDebounceTimersRef.current[trimmedName]) {
+          clearTimeout(rateDebounceTimersRef.current[trimmedName]);
+        }
+        rateDebounceTimersRef.current[trimmedName] = setTimeout(() => {
+          const existsInCloud = cloudRateIdsRef.current.has(rateIdForEmployee(trimmedName));
+          upsertEmployeeRateInCloud(activeUid, trimmedName, nextConfig, existsInCloud).catch((err) => {
+            setFatalSyncError(err instanceof Error ? err : new Error(String(err)));
+          });
+        }, 1000);
+      }
     },
-    []
+    [activeUid]
   );
 
   // Save entry (create or update)
   const handleSaveEntry = useCallback(
     (entryData: Omit<WorkEntry, 'id' | 'createdAt'> & { id?: string }) => {
       if (entryData.id) {
-        // Edit existing
+        const existingItem = entriesRef.current.find((item) => item.id === entryData.id);
+        if (!existingItem) return;
+        const updatedEntry: WorkEntry = {
+          ...existingItem,
+          ...entryData,
+          location: entryData.location || existingItem.location,
+          hoursWorked: Number(entryData.hoursWorked) || 0,
+          squareMeters: Number(entryData.squareMeters) || 0,
+        };
         setEntries((prev) =>
-          prev.map((item) =>
-            item.id === entryData.id
-              ? {
-                  ...item,
-                  ...entryData,
-                  location: entryData.location || item.location,
-                  hoursWorked: Number(entryData.hoursWorked) || 0,
-                  squareMeters: Number(entryData.squareMeters) || 0,
-                }
-              : item
-          )
+          prev.map((item) => (item.id === entryData.id ? updatedEntry : item))
         );
+        if (activeUid) {
+          const existsInCloud = cloudEntryIdsRef.current.has(toSafeDocId(updatedEntry.id, 'entry'));
+          const op = existsInCloud
+            ? updateWorkEntryInCloud(activeUid, updatedEntry)
+            : createWorkEntryInCloud(activeUid, updatedEntry);
+          op.catch((err) => {
+            setFatalSyncError(err instanceof Error ? err : new Error(String(err)));
+          });
+        }
       } else {
-        // Check if there's already an entry for this employee and date to avoid duplicates
+        const duplicateIds = entriesRef.current
+          .filter(
+            (e) =>
+              e.date === entryData.date &&
+              e.employeeName.trim() === entryData.employeeName.trim()
+          )
+          .map((e) => e.id);
+
+        const newEntry: WorkEntry = {
+          ...entryData,
+          id: `entry-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+          location: entryData.location || 'Genk Турки',
+          hoursWorked: Number(entryData.hoursWorked) || 0,
+          squareMeters: Number(entryData.squareMeters) || 0,
+          createdAt: Date.now(),
+        };
+
         setEntries((prev) => {
           const filtered = prev.filter(
             (e) => !(e.date === entryData.date && e.employeeName.trim() === entryData.employeeName.trim())
           );
-          const newEntry: WorkEntry = {
-            ...entryData,
-            id: `entry-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-            location: entryData.location || 'Genk Турки',
-            hoursWorked: Number(entryData.hoursWorked) || 0,
-            squareMeters: Number(entryData.squareMeters) || 0,
-            createdAt: Date.now(),
-          };
           return [...filtered, newEntry];
         });
+
+        if (activeUid) {
+          (async () => {
+            if (duplicateIds.length > 0) {
+              await deleteWorkEntriesInCloud(activeUid, duplicateIds);
+            }
+            await createWorkEntryInCloud(activeUid, newEntry);
+          })().catch((err) => {
+            setFatalSyncError(err instanceof Error ? err : new Error(String(err)));
+          });
+        }
       }
     },
-    []
+    [activeUid]
   );
 
   // Delete entry by ID (from WorkEntryModal)
-  const handleDeleteEntry = useCallback((id: string) => {
-    setEntries((prev) => prev.filter((item) => item.id !== id));
-  }, []);
+  const handleDeleteEntry = useCallback(
+    (id: string) => {
+      setEntries((prev) => prev.filter((item) => item.id !== id));
+      if (activeUid) {
+        deleteWorkEntriesInCloud(activeUid, [id]).catch((err) => {
+          setFatalSyncError(err instanceof Error ? err : new Error(String(err)));
+        });
+      }
+    },
+    [activeUid]
+  );
 
   // Delete entry by date & employeeName (from EmployeeDetailPage)
-  const handleDeleteDayEntry = useCallback((dateStr: string, employeeName: string) => {
-    setEntries((prev) =>
-      prev.filter(
-        (item) => !(item.date === dateStr && item.employeeName.trim() === employeeName.trim())
-      )
-    );
-  }, []);
+  const handleDeleteDayEntry = useCallback(
+    (dateStr: string, employeeName: string) => {
+      const idsToDelete = entriesRef.current
+        .filter(
+          (item) =>
+            item.date === dateStr && item.employeeName.trim() === employeeName.trim()
+        )
+        .map((item) => item.id);
+
+      setEntries((prev) =>
+        prev.filter(
+          (item) => !(item.date === dateStr && item.employeeName.trim() === employeeName.trim())
+        )
+      );
+
+      if (activeUid && idsToDelete.length > 0) {
+        deleteWorkEntriesInCloud(activeUid, idsToDelete).catch((err) => {
+          setFatalSyncError(err instanceof Error ? err : new Error(String(err)));
+        });
+      }
+    },
+    [activeUid]
+  );
 
   // CSV Export
   const handleExportCSV = useCallback(() => {
@@ -325,32 +501,76 @@ export default function App() {
     localStorage.removeItem(STORAGE_KEY_ENTRIES);
     localStorage.removeItem(STORAGE_KEY_EMPLOYEES);
     localStorage.setItem(STORAGE_KEY_ARCHIVE_PHOTO_SYNCED, '1');
-    setEmployees(INITIAL_EMPLOYEES);
-    setEntries(getInitialWorkEntries(new Date()));
+    const freshEmployees = INITIAL_EMPLOYEES;
+    const freshEntries = getInitialWorkEntries(new Date());
+    const oldEntryIds = entriesRef.current.map((e) => e.id);
+    const oldEmployeeIds = employeesRef.current.map((e) => e.id);
+
+    setEmployees(freshEmployees);
+    setEntries(freshEntries);
     setSelectedEmployeeName(null);
-  }, []);
+
+    if (activeUid) {
+      resetWorkspaceInCloud(
+        activeUid,
+        oldEntryIds,
+        oldEmployeeIds,
+        freshEntries,
+        freshEmployees
+      ).catch((err) => {
+        setFatalSyncError(err instanceof Error ? err : new Error(String(err)));
+      });
+    }
+  }, [activeUid]);
 
   // Roster & table employee handlers
-  const handleAddEmployee = useCallback((name: string, role: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    setEmployees((prev) => {
-      const exists = prev.some(
+  const handleAddEmployee = useCallback(
+    (name: string, role: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      const exists = employeesRef.current.some(
         (e) => e.name.trim().toLowerCase() === trimmed.toLowerCase()
       );
-      if (exists) return prev;
+      if (exists) return;
+
       const newEmp: Employee = {
         id: `emp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
         name: trimmed,
         role: role.trim(),
       };
-      return [...prev, newEmp];
-    });
-  }, []);
+      const sortOrder = employeesRef.current.length;
+
+      setEmployees((prev) => {
+        const dup = prev.some(
+          (e) => e.name.trim().toLowerCase() === trimmed.toLowerCase()
+        );
+        return dup ? prev : [...prev, newEmp];
+      });
+
+      if (activeUid) {
+        addEmployeeInCloud(activeUid, newEmp, sortOrder).catch((err) => {
+          setFatalSyncError(err instanceof Error ? err : new Error(String(err)));
+        });
+      }
+    },
+    [activeUid]
+  );
 
   const handleDeleteEmployeeFromTable = useCallback(
     (employeeName: string) => {
       const targetKey = employeeName.trim().toLowerCase();
+      const empIdsToDelete = employeesRef.current
+        .filter((e) => e.name.trim().toLowerCase() === targetKey)
+        .map((e) => e.id);
+      const entryIdsToDelete = entriesRef.current
+        .filter(
+          (entry) =>
+            entry.employeeName.trim().toLowerCase() === targetKey &&
+            entry.date >= weekSummary.startDateStr &&
+            entry.date <= weekSummary.endDateStr
+        )
+        .map((entry) => entry.id);
+
       setEmployees((prev) =>
         prev.filter((e) => e.name.trim().toLowerCase() !== targetKey)
       );
@@ -367,8 +587,14 @@ export default function App() {
       setSelectedEmployeeName((prev) =>
         prev && prev.trim().toLowerCase() === targetKey ? null : prev
       );
+
+      if (activeUid && (empIdsToDelete.length > 0 || entryIdsToDelete.length > 0)) {
+        deleteEmployeeAndEntriesInCloud(activeUid, empIdsToDelete, entryIdsToDelete).catch((err) => {
+          setFatalSyncError(err instanceof Error ? err : new Error(String(err)));
+        });
+      }
     },
-    [weekSummary.startDateStr, weekSummary.endDateStr]
+    [activeUid, weekSummary.startDateStr, weekSummary.endDateStr]
   );
 
   const handleDeleteEmployee = useCallback(
@@ -403,10 +629,45 @@ export default function App() {
         onExportCSV={handleExportCSV}
         onResetToPhoto={handleResetToPhoto}
         employeesCount={employees.length}
+        syncUserEmail={authUser?.email || null}
+        authLoading={authLoading}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
       />
 
       {/* Main Content: Either General Table or Individual Employee Page */}
       <main className="flex-1 w-full max-w-[1700px] mx-auto px-3 sm:px-6 lg:px-8 py-6 space-y-6">
+        {!authLoading && !activeUid && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-sky-950/35 border border-sky-500/30 rounded-2xl px-4 py-3 shadow-lg print:hidden">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm text-sky-100">
+              <Cloud className="w-4 h-4 text-sky-400 shrink-0" />
+              <span>
+                Увійдіть через Google, щоб ваші дані автоматично зберігалися та синхронізувалися між комп'ютером, телефоном та іншими пристроями.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleSignIn}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold transition cursor-pointer shrink-0"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Увійти з Google</span>
+            </button>
+          </div>
+        )}
+
+        {syncNotice && (
+          <div className="bg-rose-950/40 border border-rose-500/40 text-rose-200 rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-3 print:hidden">
+            <span>{syncNotice}</span>
+            <button
+              type="button"
+              onClick={() => setSyncNotice(null)}
+              className="text-rose-300 hover:text-white font-bold cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+        )}
         {selectedEmployeeName ? (
           <EmployeeDetailPage
             employeeName={selectedEmployeeName}
