@@ -82,9 +82,9 @@ export default function App() {
       const saved = localStorage.getItem(STORAGE_KEY_EMPLOYEES);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           const isSynced = localStorage.getItem(STORAGE_KEY_ARCHIVE_PHOTO_SYNCED) === '1';
-          if (!isSynced) {
+          if (!isSynced && parsed.length > 0) {
             const hasYurovych = parsed.some(
               (emp: Employee) => (emp.name || '').trim() === 'Юрович'
             );
@@ -330,19 +330,58 @@ export default function App() {
     setSelectedEmployeeName(null);
   }, []);
 
-  // Roster handlers
+  // Roster & table employee handlers
   const handleAddEmployee = useCallback((name: string, role: string) => {
-    const newEmp: Employee = {
-      id: `emp-${Date.now()}`,
-      name,
-      role,
-    };
-    setEmployees((prev) => [...prev, newEmp]);
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setEmployees((prev) => {
+      const exists = prev.some(
+        (e) => e.name.trim().toLowerCase() === trimmed.toLowerCase()
+      );
+      if (exists) return prev;
+      const newEmp: Employee = {
+        id: `emp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        name: trimmed,
+        role: role.trim(),
+      };
+      return [...prev, newEmp];
+    });
   }, []);
 
-  const handleDeleteEmployee = useCallback((id: string) => {
-    setEmployees((prev) => prev.filter((e) => e.id !== id));
-  }, []);
+  const handleDeleteEmployeeFromTable = useCallback(
+    (employeeName: string) => {
+      const targetKey = employeeName.trim().toLowerCase();
+      setEmployees((prev) =>
+        prev.filter((e) => e.name.trim().toLowerCase() !== targetKey)
+      );
+      setEntries((prev) =>
+        prev.filter(
+          (entry) =>
+            !(
+              entry.employeeName.trim().toLowerCase() === targetKey &&
+              entry.date >= weekSummary.startDateStr &&
+              entry.date <= weekSummary.endDateStr
+            )
+        )
+      );
+      setSelectedEmployeeName((prev) =>
+        prev && prev.trim().toLowerCase() === targetKey ? null : prev
+      );
+    },
+    [weekSummary.startDateStr, weekSummary.endDateStr]
+  );
+
+  const handleDeleteEmployee = useCallback(
+    (id: string) => {
+      const emp = employees.find((e) => e.id === id);
+      if (emp) {
+        handleDeleteEmployeeFromTable(emp.name);
+      } else {
+        setEmployees((prev) => prev.filter((e) => e.id !== id));
+      }
+    },
+    [employees, handleDeleteEmployeeFromTable]
+  );
 
   return (
     <div className="min-h-screen bg-[#070b16] text-slate-100 flex flex-col font-sans">
@@ -411,6 +450,8 @@ export default function App() {
                 onCellClick={handleCellClick}
                 onAddEntryForDate={handleOpenAddForDate}
                 onEmployeeClick={(name) => setSelectedEmployeeName(name)}
+                onAddEmployee={handleAddEmployee}
+                onDeleteEmployee={handleDeleteEmployeeFromTable}
               />
             </div>
 

@@ -1,5 +1,5 @@
-import React from 'react';
-import { MapPin, ChevronRight } from 'lucide-react';
+import React, { useState } from 'react';
+import { MapPin, ChevronRight, Trash2, UserPlus, Check, X } from 'lucide-react';
 import { WeekSummary, WorkEntry } from '../types';
 import { formatHours, formatSquareMeters } from '../utils/calculations';
 
@@ -9,6 +9,8 @@ interface MainTimesheetTableProps {
   onCellClick: (dateStr: string, employeeName: string) => void;
   onAddEntryForDate: (dateStr: string) => void;
   onEmployeeClick: (employeeName: string) => void;
+  onAddEmployee: (name: string, role: string) => void;
+  onDeleteEmployee: (employeeName: string) => void;
 }
 
 export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
@@ -16,16 +18,69 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
   onCellClick,
   onAddEntryForDate,
   onEmployeeClick,
+  onAddEmployee,
+  onDeleteEmployee,
 }) => {
+  const [confirmDeleteName, setConfirmDeleteName] = useState<string | null>(null);
+  const [isAddingEmployee, setIsAddingEmployee] = useState(false);
+  const [newEmployeeName, setNewEmployeeName] = useState('');
+  const [newEmployeeRole, setNewEmployeeRole] = useState('');
+  const [addError, setAddError] = useState('');
+
+  const handleOpenAdd = () => {
+    setIsAddingEmployee(true);
+    setAddError('');
+    setConfirmDeleteName(null);
+  };
+
+  const handleCancelAdd = () => {
+    setIsAddingEmployee(false);
+    setNewEmployeeName('');
+    setNewEmployeeRole('');
+    setAddError('');
+  };
+
+  const handleSubmitAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newEmployeeName.trim();
+    if (!trimmed) {
+      setAddError("Вкажіть ім'я працівника");
+      return;
+    }
+    const alreadyExists = summary.employeeSummaries.some(
+      (emp) => emp.employeeName.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (alreadyExists) {
+      setAddError('Такий працівник вже є у таблиці');
+      return;
+    }
+    onAddEmployee(trimmed, newEmployeeRole.trim());
+    setNewEmployeeName('');
+    setNewEmployeeRole('');
+    setAddError('');
+    setIsAddingEmployee(false);
+  };
+
   return (
     <div className="w-full overflow-x-auto rounded-2xl border border-slate-800/90 bg-[#090e1c] shadow-2xl">
-      <table className="w-full min-w-[1080px] text-left border-collapse select-none">
+      <table className="w-full min-w-[1100px] text-left border-collapse select-none">
         {/* Table Header */}
         <thead>
           <tr className="border-b border-slate-800 bg-[#0b1224] text-slate-300">
             {/* Employee Name Column */}
-            <th className="py-4 px-4 text-sm sm:text-base font-black text-white whitespace-nowrap min-w-[155px]">
-              ПІБ працівника
+            <th className="py-4 px-4 text-sm sm:text-base font-black text-white whitespace-nowrap min-w-[185px]">
+              <div className="flex items-center justify-between gap-2">
+                <span>ПІБ працівника</span>
+                <button
+                  type="button"
+                  onClick={handleOpenAdd}
+                  title="Додати працівника до таблиці"
+                  aria-label="Додати працівника до таблиці"
+                  className="p-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500 text-amber-400 hover:text-slate-950 border border-amber-500/30 transition cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" />
+                </button>
+              </div>
             </th>
 
             {/* 7 Days: Monday - Sunday */}
@@ -33,14 +88,19 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
               const parts = d.date.split('-');
               const dayNum = parts[2] || '';
               const monthNum = parts[1] || '';
-              const dayLocs = d.locations && d.locations.length > 0
-                ? d.locations
-                : Array.from(new Set(d.entries.map((e) => e.location?.trim()).filter(Boolean) as string[]));
+              const dayLocs =
+                d.locations && d.locations.length > 0
+                  ? d.locations
+                  : Array.from(
+                      new Set(
+                        d.entries.map((e) => e.location?.trim()).filter(Boolean) as string[]
+                      )
+                    );
 
               return (
                 <th
                   key={d.date}
-                  className="py-3.5 px-2 text-center align-top border-l border-slate-800/80 min-w-[104px]"
+                  className="py-3.5 px-2 text-center align-top border-l border-slate-800/80 min-w-[100px]"
                 >
                   <div className="font-extrabold text-sm sm:text-base text-white tracking-wide">
                     {d.shortDayName}
@@ -76,10 +136,10 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
             <th className="py-4 px-3 text-center text-sm sm:text-base font-extrabold text-white border-l border-slate-800/80 min-w-[65px]">
               Днів
             </th>
-            <th className="py-4 px-4 text-right text-sm sm:text-base font-black text-amber-400 border-l border-slate-800/80 min-w-[120px]">
+            <th className="py-4 px-4 text-right text-sm sm:text-base font-black text-amber-400 border-l border-slate-800/80 min-w-[115px]">
               Всього годин
             </th>
-            <th className="py-4 px-4 text-right text-sm sm:text-base font-black text-emerald-400 border-l border-slate-800/80 min-w-[135px]">
+            <th className="py-4 px-4 text-right text-sm sm:text-base font-black text-emerald-400 border-l border-slate-800/80 min-w-[130px]">
               Всього збудовано
             </th>
           </tr>
@@ -92,21 +152,61 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
               key={emp.employeeName}
               className="hover:bg-slate-800/30 transition-colors group"
             >
-              {/* Employee Name - Clickable to open Employee Detail Page */}
+              {/* Employee Name - Clickable to open Employee Detail Page + Delete Button */}
               <td className="py-3.5 px-4 text-sm sm:text-base font-bold text-white whitespace-nowrap">
-                <button
-                  type="button"
-                  onClick={() => onEmployeeClick(emp.employeeName)}
-                  title={`Відкрити сторінку працівника: ${emp.employeeName}`}
-                  aria-label={`Відкрити сторінку працівника ${emp.employeeName}`}
-                  className="inline-flex items-center gap-2 text-left rounded-lg px-2 py-1 -ml-2 hover:bg-amber-500/15 hover:text-amber-300 transition cursor-pointer group/name"
-                >
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 shadow-sm shadow-amber-400/50" />
-                  <span className="tracking-wide underline decoration-slate-700 underline-offset-4 group-hover/name:decoration-amber-400">
-                    {emp.employeeName}
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover/name:text-amber-400 transition-transform group-hover/name:translate-x-0.5" />
-                </button>
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onEmployeeClick(emp.employeeName)}
+                    title={`Відкрити сторінку працівника: ${emp.employeeName}`}
+                    aria-label={`Відкрити сторінку працівника ${emp.employeeName}`}
+                    className="inline-flex items-center gap-2 text-left rounded-lg px-2 py-1 -ml-2 hover:bg-amber-500/15 hover:text-amber-300 transition cursor-pointer group/name min-w-0"
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 shadow-sm shadow-amber-400/50" />
+                    <span className="tracking-wide underline decoration-slate-700 underline-offset-4 group-hover/name:decoration-amber-400 truncate max-w-[115px]">
+                      {emp.employeeName}
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-slate-500 group-hover/name:text-amber-400 transition-transform group-hover/name:translate-x-0.5 shrink-0" />
+                  </button>
+
+                  {confirmDeleteName === emp.employeeName ? (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDeleteEmployee(emp.employeeName);
+                          setConfirmDeleteName(null);
+                        }}
+                        aria-label={`Підтвердити видалення працівника ${emp.employeeName} з таблиці`}
+                        className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition cursor-pointer"
+                      >
+                        Так
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteName(null)}
+                        aria-label={`Скасувати видалення працівника ${emp.employeeName}`}
+                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold transition cursor-pointer"
+                      >
+                        Ні
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteName(emp.employeeName)}
+                      title={
+                        emp.daysWorkedCount > 0
+                          ? `Видалити ${emp.employeeName} та записи за цей тиждень з таблиці`
+                          : `Видалити ${emp.employeeName} з таблиці`
+                      }
+                      aria-label={`Видалити працівника ${emp.employeeName} з таблиці`}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/30 transition cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </td>
 
               {/* 7 Daily Cells */}
@@ -160,7 +260,9 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
                         ) : null}
                       </div>
                     ) : (
-                      <span className="text-slate-600 font-normal text-sm sm:text-base group-hover:text-slate-500">—</span>
+                      <span className="text-slate-600 font-normal text-sm sm:text-base group-hover:text-slate-500">
+                        —
+                      </span>
                     )}
                   </td>
                 );
@@ -182,6 +284,74 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
               </td>
             </tr>
           ))}
+
+          {/* Inline Add Employee Row inside the Table */}
+          <tr className="bg-[#080d1a]/70">
+            <td colSpan={11} className="py-3 px-4">
+              {isAddingEmployee ? (
+                <form
+                  onSubmit={handleSubmitAdd}
+                  className="flex flex-wrap items-center gap-2.5"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={newEmployeeName}
+                    onChange={(e) => {
+                      setNewEmployeeName(e.target.value);
+                      if (addError) setAddError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') handleCancelAdd();
+                    }}
+                    placeholder="Ім'я працівника (напр. Тарас)"
+                    aria-label="Ім'я нового працівника"
+                    className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 min-w-[200px]"
+                  />
+                  <input
+                    type="text"
+                    value={newEmployeeRole}
+                    onChange={(e) => setNewEmployeeRole(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') handleCancelAdd();
+                    }}
+                    placeholder="Спеціальність (необов'язково)"
+                    aria-label="Спеціальність нового працівника"
+                    className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 min-w-[200px]"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-bold transition cursor-pointer"
+                  >
+                    <Check className="w-4 h-4 stroke-[2.5]" />
+                    <span>Додати</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCancelAdd}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs sm:text-sm font-semibold transition cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                    <span>Скасувати</span>
+                  </button>
+                  {addError && (
+                    <span className="text-xs font-semibold text-rose-400">
+                      {addError}
+                    </span>
+                  )}
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleOpenAdd}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold text-amber-300 hover:text-slate-950 bg-amber-500/10 hover:bg-amber-500 border border-amber-500/30 transition cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Додати працівника до таблиці</span>
+                </button>
+              )}
+            </td>
+          </tr>
         </tbody>
 
         {/* Table Footer - Grand Totals matching photo */}
@@ -241,3 +411,4 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
     </div>
   );
 };
+
