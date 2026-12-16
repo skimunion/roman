@@ -35,11 +35,6 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/users/$(userId));
     }
 
-    function hasWorkspaceOrBatch(userId) {
-      return exists(/databases/$(database)/documents/users/$(userId)) ||
-        existsAfter(/databases/$(database)/documents/users/$(userId));
-    }
-
     // 3. Entity Validators
     function isValidUserWorkspace(data, userId) {
       return data.keys().hasAll(['ownerId', 'seeded', 'createdAt', 'updatedAt']) &&
@@ -132,14 +127,14 @@ service cloud.firestore {
 
       match /workEntries/{entryId} {
         allow get: if isValidId(userId) && isValidId(entryId) && isOwner(userId) &&
-          existing().ownerId == request.auth.uid;
+          (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isValidId(userId) && isOwner(userId) &&
           existing().ownerId == request.auth.uid;
         allow create: if isValidId(userId) && isValidId(entryId) && isOwner(userId) &&
           isValidWorkEntry(incoming(), userId, entryId) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          hasWorkspaceOrBatch(userId);
+          hasWorkspace(userId);
         allow update: if isValidId(userId) && isValidId(entryId) && isOwner(userId) &&
           isValidWorkEntry(incoming(), userId, entryId) &&
           incoming().id == existing().id &&
@@ -153,19 +148,19 @@ service cloud.firestore {
             'hoursWorked', 'squareMeters', 'notes', 'updatedAt'
           ]);
         allow delete: if isValidId(userId) && isValidId(entryId) && isOwner(userId) &&
-          existing().ownerId == request.auth.uid;
+          (resource == null || existing().ownerId == request.auth.uid);
       }
 
       match /employees/{employeeId} {
         allow get: if isValidId(userId) && isValidId(employeeId) && isOwner(userId) &&
-          existing().ownerId == request.auth.uid;
+          (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isValidId(userId) && isOwner(userId) &&
           existing().ownerId == request.auth.uid;
         allow create: if isValidId(userId) && isValidId(employeeId) && isOwner(userId) &&
           isValidEmployee(incoming(), userId, employeeId) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          hasWorkspaceOrBatch(userId);
+          hasWorkspace(userId);
         allow update: if isValidId(userId) && isValidId(employeeId) && isOwner(userId) &&
           isValidEmployee(incoming(), userId, employeeId) &&
           incoming().id == existing().id &&
@@ -177,19 +172,19 @@ service cloud.firestore {
             'name', 'role', 'color', 'sortOrder', 'updatedAt'
           ]);
         allow delete: if isValidId(userId) && isValidId(employeeId) && isOwner(userId) &&
-          existing().ownerId == request.auth.uid;
+          (resource == null || existing().ownerId == request.auth.uid);
       }
 
       match /employeeRates/{rateId} {
         allow get: if isValidId(userId) && isValidId(rateId) && isOwner(userId) &&
-          existing().ownerId == request.auth.uid;
+          (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isValidId(userId) && isOwner(userId) &&
           existing().ownerId == request.auth.uid;
         allow create: if isValidId(userId) && isValidId(rateId) && isOwner(userId) &&
           isValidEmployeeRate(incoming(), userId) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          hasWorkspaceOrBatch(userId);
+          hasWorkspace(userId);
         allow update: if isValidId(userId) && isValidId(rateId) && isOwner(userId) &&
           isValidEmployeeRate(incoming(), userId) &&
           incoming().ownerId == existing().ownerId &&
@@ -201,7 +196,7 @@ service cloud.firestore {
             'hourlyRate', 'sqmRate', 'currency', 'dailyOverrides', 'updatedAt'
           ]);
         allow delete: if isValidId(userId) && isValidId(rateId) && isOwner(userId) &&
-          existing().ownerId == request.auth.uid;
+          (resource == null || existing().ownerId == request.auth.uid);
       }
     }
   }

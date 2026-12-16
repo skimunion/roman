@@ -63,22 +63,22 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
 
   return (
     <div className="w-full overflow-x-auto rounded-2xl border border-slate-800/90 bg-[#090e1c] shadow-2xl">
-      <table className="w-full min-w-[1100px] text-left border-collapse select-none">
+      <table className="w-full min-w-[960px] text-left border-collapse select-none">
         {/* Table Header */}
         <thead>
           <tr className="border-b border-slate-800 bg-[#0b1224] text-slate-300">
             {/* Employee Name Column */}
-            <th className="py-4 px-4 text-sm sm:text-base font-black text-white whitespace-nowrap min-w-[185px]">
-              <div className="flex items-center justify-between gap-2">
+            <th className="py-2 px-2.5 text-xs sm:text-sm font-black text-white whitespace-nowrap min-w-[155px]">
+              <div className="flex items-center justify-between gap-1.5">
                 <span>ПІБ працівника</span>
                 <button
                   type="button"
                   onClick={handleOpenAdd}
                   title="Додати працівника до таблиці"
                   aria-label="Додати працівника до таблиці"
-                  className="p-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500 text-amber-400 hover:text-slate-950 border border-amber-500/30 transition cursor-pointer"
+                  className="p-1 rounded-lg bg-amber-500/15 hover:bg-amber-500 text-amber-400 hover:text-slate-950 border border-amber-500/30 transition cursor-pointer"
                 >
-                  <UserPlus className="w-4 h-4" />
+                  <UserPlus className="w-3.5 h-3.5" />
                 </button>
               </div>
             </th>
@@ -100,17 +100,17 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
               return (
                 <th
                   key={d.date}
-                  className="py-3.5 px-2 text-center align-top border-l border-slate-800/80 min-w-[100px]"
+                  className="py-1.5 px-1.5 text-center align-top border-l border-slate-800/80 min-w-[84px]"
                 >
-                  <div className="font-extrabold text-sm sm:text-base text-white tracking-wide">
+                  <div className="font-extrabold text-xs sm:text-sm text-white tracking-wide">
                     {d.shortDayName}
                   </div>
-                  <div className="text-xs sm:text-sm font-bold text-amber-400 mt-0.5">
+                  <div className="text-[11px] font-bold text-amber-400">
                     {dayNum}.{monthNum}
                   </div>
 
                   {/* Location badge on the day */}
-                  <div className="mt-2 flex flex-col items-center gap-1">
+                  <div className="mt-1 flex flex-col items-center gap-0.5">
                     {dayLocs.length > 0 ? (
                       dayLocs.map((loc, idx) => (
                         <button
@@ -118,14 +118,14 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
                           type="button"
                           onClick={() => onAddEntryForDate(d.date)}
                           title={`Додати роботу на об'єкті: ${loc}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-950/80 hover:bg-sky-900 text-sky-400 border border-sky-500/40 hover:border-sky-400 transition cursor-pointer max-w-[120px] truncate shadow-sm"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-sky-950/80 hover:bg-sky-900 text-sky-400 border border-sky-500/40 hover:border-sky-400 transition cursor-pointer max-w-[110px] truncate shadow-sm"
                         >
-                          <MapPin className="w-3 h-3 shrink-0 text-sky-400" />
+                          <MapPin className="w-2.5 h-2.5 shrink-0 text-sky-400" />
                           <span className="truncate">{loc}</span>
                         </button>
                       ))
                     ) : (
-                      <span className="text-xs text-slate-600 font-medium py-1">—</span>
+                      <span className="text-[10px] text-slate-600 font-medium py-0.5">—</span>
                     )}
                   </div>
                 </th>
@@ -133,13 +133,13 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
             })}
 
             {/* Totals Columns */}
-            <th className="py-4 px-3 text-center text-sm sm:text-base font-extrabold text-white border-l border-slate-800/80 min-w-[65px]">
+            <th className="py-2 px-2 text-center text-xs sm:text-sm font-extrabold text-white border-l border-slate-800/80 min-w-[52px]">
               Днів
             </th>
-            <th className="py-4 px-4 text-right text-sm sm:text-base font-black text-amber-400 border-l border-slate-800/80 min-w-[115px]">
+            <th className="py-2 px-2.5 text-right text-xs sm:text-sm font-black text-amber-400 border-l border-slate-800/80 min-w-[88px]">
               Всього годин
             </th>
-            <th className="py-4 px-4 text-right text-sm sm:text-base font-black text-emerald-400 border-l border-slate-800/80 min-w-[130px]">
+            <th className="py-2 px-2.5 text-right text-xs sm:text-sm font-black text-emerald-400 border-l border-slate-800/80 min-w-[98px]">
               Всього збудовано
             </th>
           </tr>
@@ -153,20 +153,20 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
               className="hover:bg-slate-800/30 transition-colors group"
             >
               {/* Employee Name - Clickable to open Employee Detail Page + Delete Button */}
-              <td className="py-3.5 px-4 text-sm sm:text-base font-bold text-white whitespace-nowrap">
-                <div className="flex items-center justify-between gap-2">
+              <td className="py-1.5 px-2.5 text-xs sm:text-sm font-bold text-white whitespace-nowrap">
+                <div className="flex items-center justify-between gap-1.5">
                   <button
                     type="button"
                     onClick={() => onEmployeeClick(emp.employeeName)}
                     title={`Відкрити сторінку працівника: ${emp.employeeName}`}
                     aria-label={`Відкрити сторінку працівника ${emp.employeeName}`}
-                    className="inline-flex items-center gap-2 text-left rounded-lg px-2 py-1 -ml-2 hover:bg-amber-500/15 hover:text-amber-300 transition cursor-pointer group/name min-w-0"
+                    className="inline-flex items-center gap-1.5 text-left rounded-lg px-1.5 py-0.5 -ml-1.5 hover:bg-amber-500/15 hover:text-amber-300 transition cursor-pointer group/name min-w-0"
                   >
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 shadow-sm shadow-amber-400/50" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 shadow-sm shadow-amber-400/50" />
                     <span className="tracking-wide underline decoration-slate-700 underline-offset-4 group-hover/name:decoration-amber-400 truncate max-w-[115px]">
                       {emp.employeeName}
                     </span>
-                    <ChevronRight className="w-4 h-4 text-slate-500 group-hover/name:text-amber-400 transition-transform group-hover/name:translate-x-0.5 shrink-0" />
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover/name:text-amber-400 transition-transform group-hover/name:translate-x-0.5 shrink-0" />
                   </button>
 
                   {confirmDeleteName === emp.employeeName ? (
@@ -178,7 +178,7 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
                           setConfirmDeleteName(null);
                         }}
                         aria-label={`Підтвердити видалення працівника ${emp.employeeName} з таблиці`}
-                        className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold transition cursor-pointer"
                       >
                         Так
                       </button>
@@ -186,7 +186,7 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
                         type="button"
                         onClick={() => setConfirmDeleteName(null)}
                         aria-label={`Скасувати видалення працівника ${emp.employeeName}`}
-                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold transition cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold transition cursor-pointer"
                       >
                         Ні
                       </button>
@@ -201,7 +201,7 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
                           : `Видалити ${emp.employeeName} з таблиці`
                       }
                       aria-label={`Видалити працівника ${emp.employeeName} з таблиці`}
-                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/30 transition cursor-pointer shrink-0"
+                      className="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/30 transition cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -222,21 +222,21 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
                     key={d.date}
                     onClick={() => onCellClick(d.date, emp.employeeName)}
                     title={`Клікніть щоб записати або змінити роботу: ${emp.employeeName} (${d.dayName}, ${d.date})`}
-                    className={`py-3.5 px-2 text-center text-sm border-l border-slate-800/80 transition cursor-pointer select-none ${
+                    className={`py-1.5 px-1.5 text-center text-xs border-l border-slate-800/80 transition cursor-pointer select-none ${
                       hasData ? 'hover:bg-amber-500/10' : 'hover:bg-slate-800/40'
                     }`}
                   >
                     {hasData ? (
-                      <div className="space-y-1">
+                      <div className="space-y-0.5">
                         {h ? (
                           <div className="flex flex-col items-center">
-                            <span className="block font-black text-amber-400 text-sm sm:text-base tracking-tight">
+                            <span className="block font-black text-amber-400 text-xs sm:text-sm tracking-tight leading-tight">
                               {formatHours(h)}г
                             </span>
                             {hDescs.length > 0 && (
                               <span
                                 title={`Опис (години): ${hDescs.join(', ')}`}
-                                className="inline-block mt-0.5 px-2 py-0.5 text-[11px] font-bold text-amber-200 bg-amber-950/80 rounded border border-amber-500/40 max-w-[105px] truncate shadow-sm"
+                                className="inline-block mt-0.5 px-1 py-0 text-[10px] font-bold text-amber-200 bg-amber-950/80 rounded border border-amber-500/40 max-w-[95px] truncate shadow-sm"
                               >
                                 {hDescs.join(', ')}
                               </span>
@@ -245,13 +245,13 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
                         ) : null}
                         {sqm ? (
                           <div className="flex flex-col items-center">
-                            <span className="block font-black text-emerald-400 text-sm sm:text-base tracking-tight">
+                            <span className="block font-black text-emerald-400 text-xs sm:text-sm tracking-tight leading-tight">
                               {formatSquareMeters(sqm)}м²
                             </span>
                             {tasks.length > 0 && (
                               <span
                                 title={`Збудовано: ${tasks.join(', ')}`}
-                                className="inline-block mt-0.5 px-2 py-0.5 text-[11px] font-bold text-emerald-200 bg-emerald-950/80 rounded border border-emerald-500/40 max-w-[105px] truncate shadow-sm"
+                                className="inline-block mt-0.5 px-1 py-0 text-[10px] font-bold text-emerald-200 bg-emerald-950/80 rounded border border-emerald-500/40 max-w-[95px] truncate shadow-sm"
                               >
                                 {tasks.join(', ')}
                               </span>
@@ -260,7 +260,7 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
                         ) : null}
                       </div>
                     ) : (
-                      <span className="text-slate-600 font-normal text-sm sm:text-base group-hover:text-slate-500">
+                      <span className="text-slate-600 font-normal text-xs group-hover:text-slate-500">
                         —
                       </span>
                     )}
@@ -269,17 +269,17 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
               })}
 
               {/* Days count */}
-              <td className="py-3.5 px-3 text-center text-sm sm:text-base font-bold text-white border-l border-slate-800/80">
+              <td className="py-1.5 px-2 text-center text-xs sm:text-sm font-bold text-white border-l border-slate-800/80">
                 {emp.daysWorkedCount}
               </td>
 
               {/* Total Hours for employee */}
-              <td className="py-3.5 px-4 text-right font-black text-amber-400 text-sm sm:text-base border-l border-slate-800/80 whitespace-nowrap">
+              <td className="py-1.5 px-2.5 text-right font-black text-amber-400 text-xs sm:text-sm border-l border-slate-800/80 whitespace-nowrap">
                 {formatHours(emp.totalHours)} год.
               </td>
 
               {/* Total Square Meters for employee */}
-              <td className="py-3.5 px-4 text-right font-black text-emerald-400 text-sm sm:text-base border-l border-slate-800/80 whitespace-nowrap">
+              <td className="py-1.5 px-2.5 text-right font-black text-emerald-400 text-xs sm:text-sm border-l border-slate-800/80 whitespace-nowrap">
                 {formatSquareMeters(emp.totalSquareMeters)} м²
               </td>
             </tr>
@@ -287,11 +287,11 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
 
           {/* Inline Add Employee Row inside the Table */}
           <tr className="bg-[#080d1a]/70">
-            <td colSpan={11} className="py-3 px-4">
+            <td colSpan={11} className="py-1.5 px-2.5">
               {isAddingEmployee ? (
                 <form
                   onSubmit={handleSubmitAdd}
-                  className="flex flex-wrap items-center gap-2.5"
+                  className="flex flex-wrap items-center gap-2"
                 >
                   <input
                     type="text"
@@ -306,7 +306,7 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
                     }}
                     placeholder="Ім'я працівника (напр. Тарас)"
                     aria-label="Ім'я нового працівника"
-                    className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 min-w-[200px]"
+                    className="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1 text-[11px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 min-w-[180px]"
                   />
                   <input
                     type="text"
@@ -317,25 +317,25 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
                     }}
                     placeholder="Спеціальність (необов'язково)"
                     aria-label="Спеціальність нового працівника"
-                    className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 min-w-[200px]"
+                    className="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1 text-[11px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 min-w-[180px]"
                   />
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-bold transition cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] sm:text-xs font-bold transition cursor-pointer"
                   >
-                    <Check className="w-4 h-4 stroke-[2.5]" />
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                     <span>Додати</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleCancelAdd}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs sm:text-sm font-semibold transition cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] sm:text-xs font-semibold transition cursor-pointer"
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-3.5 h-3.5" />
                     <span>Скасувати</span>
                   </button>
                   {addError && (
-                    <span className="text-xs font-semibold text-rose-400">
+                    <span className="text-[11px] font-semibold text-rose-400">
                       {addError}
                     </span>
                   )}
@@ -344,9 +344,9 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
                 <button
                   type="button"
                   onClick={handleOpenAdd}
-                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold text-amber-300 hover:text-slate-950 bg-amber-500/10 hover:bg-amber-500 border border-amber-500/30 transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold text-amber-300 hover:text-slate-950 bg-amber-500/10 hover:bg-amber-500 border border-amber-500/30 transition cursor-pointer"
                 >
-                  <UserPlus className="w-4 h-4" />
+                  <UserPlus className="w-3.5 h-3.5" />
                   <span>Додати працівника до таблиці</span>
                 </button>
               )}
@@ -357,7 +357,7 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
         {/* Table Footer - Grand Totals matching photo */}
         <tfoot>
           <tr className="border-t-2 border-slate-700 bg-[#080d1a] font-black">
-            <td className="py-4 px-4 text-sm sm:text-base font-black text-white uppercase tracking-wider">
+            <td className="py-2 px-2.5 text-xs sm:text-sm font-black text-white uppercase tracking-wider">
               РАЗОМ ЗА ДЕНЬ:
             </td>
 
@@ -369,40 +369,40 @@ export const MainTimesheetTable: React.FC<MainTimesheetTableProps> = ({
               return (
                 <td
                   key={d.date}
-                  className="py-3.5 px-2 text-center text-sm border-l border-slate-800/80"
+                  className="py-1.5 px-1.5 text-center text-xs border-l border-slate-800/80"
                 >
                   {hasData ? (
                     <div className="space-y-0.5">
                       {h > 0 ? (
-                        <span className="block font-black text-amber-400 text-sm sm:text-base tracking-tight">
+                        <span className="block font-black text-amber-400 text-xs sm:text-sm tracking-tight">
                           {formatHours(h)}г
                         </span>
                       ) : null}
                       {sqm > 0 ? (
-                        <span className="block font-black text-emerald-400 text-sm sm:text-base tracking-tight">
+                        <span className="block font-black text-emerald-400 text-xs sm:text-sm tracking-tight">
                           {formatSquareMeters(sqm)}м²
                         </span>
                       ) : null}
                     </div>
                   ) : (
-                    <span className="text-slate-600 font-medium text-sm sm:text-base">—</span>
+                    <span className="text-slate-600 font-medium text-xs">—</span>
                   )}
                 </td>
               );
             })}
 
             {/* Total Workers count */}
-            <td className="py-4 px-3 text-center text-xs sm:text-sm font-bold text-white border-l border-slate-800/80 leading-tight">
+            <td className="py-1.5 px-2 text-center text-[11px] font-bold text-white border-l border-slate-800/80 leading-tight">
               {summary.uniqueEmployeesCount} майстрів
             </td>
 
             {/* Grand Total Hours */}
-            <td className="py-4 px-4 text-right text-base sm:text-lg font-black text-amber-400 border-l border-slate-800/80 whitespace-nowrap">
+            <td className="py-1.5 px-2.5 text-right text-sm sm:text-base font-black text-amber-400 border-l border-slate-800/80 whitespace-nowrap">
               {formatHours(summary.totalManHours)} год.
             </td>
 
             {/* Grand Total Square Meters */}
-            <td className="py-4 px-4 text-right text-base sm:text-lg font-black text-emerald-400 border-l border-slate-800/80 whitespace-nowrap">
+            <td className="py-1.5 px-2.5 text-right text-sm sm:text-base font-black text-emerald-400 border-l border-slate-800/80 whitespace-nowrap">
               {formatSquareMeters(summary.totalSquareMeters)} м²
             </td>
           </tr>

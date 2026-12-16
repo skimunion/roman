@@ -21,6 +21,7 @@ test('firestore.rules enforces all Eight Pillars and blueprint constraints', () 
   assert.match(rules, /request\.auth\.token\.email_verified == true/);
   assert.match(rules, /isValidId\(/);
   assert.match(rules, /resource\.data|existing\(\)/);
+  assert.match(rules, /resource == null \|\| existing\(\)\.ownerId == request\.auth\.uid/);
 
   // 3. No blanket isSignedIn reads/writes
   assert.doesNotMatch(rules, /allow\s+(read|list|get|write)\s*:\s*if\s+isSignedIn\(\)\s*;/);

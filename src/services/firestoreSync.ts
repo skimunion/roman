@@ -3,13 +3,14 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   Unsubscribe,
 } from 'firebase/firestore';
@@ -26,7 +27,6 @@ export function toSafeDocId(raw: string, prefix: string): string {
   if (SAFE_ID_REGEX.test(trimmed)) {
     return trimmed;
   }
-  // Deterministic ASCII-safe hex encoding for arbitrary Unicode names/IDs
   let hash = 2166136261;
   let hexParts = '';
   for (let i = 0; i < trimmed.length; i++) {
@@ -163,6 +163,37 @@ function sanitizeRateConfig(uid: string, employeeName: string, config: EmployeeR
   };
 }
 
+async function ensureWorkspaceRootExists(uid: string): Promise<{ existed: boolean; seeded: boolean }> {
+  const userPath = `users/${uid}`;
+  const userRef = doc(db, 'users', uid);
+
+  let snap;
+  try {
+    snap = await getDoc(userRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, userPath);
+  }
+
+  if (snap.exists()) {
+    return {
+      existed: true,
+      seeded: Boolean(snap.data()?.seeded),
+    };
+  }
+
+  try {
+    await setDoc(userRef, {
+      ownerId: uid,
+      seeded: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return { existed: false, seeded: false };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, userPath);
+  }
+}
+
 export async function ensureWorkspaceAndSeedIfEmpty(
   uid: string,
   localEntries: WorkEntry[],
@@ -172,37 +203,36 @@ export async function ensureWorkspaceAndSeedIfEmpty(
   const userPath = `users/${uid}`;
   const userRef = doc(db, 'users', uid);
 
-  let existsInCloud = false;
-  try {
-    const snap = await getDoc(userRef);
-    existsInCloud = snap.exists();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, userPath);
-  }
-
-  if (existsInCloud) {
+  const { existed, seeded } = await ensureWorkspaceRootExists(uid);
+  if (existed && seeded) {
     return false;
   }
 
+  // Verify subcollections are truly empty before seeding so interrupted seeds never overwrite cloud records
   try {
-    // Batch 1: Create root workspace doc + up to 350 initial documents atomically
-    const ops: Array<{ type: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [
-      {
-        type: 'set',
-        ref: userRef,
-        data: {
-          ownerId: uid,
-          seeded: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-      },
-    ];
+    const [existingEmployeesSnap, existingEntriesSnap] = await Promise.all([
+      getDocs(query(collection(db, 'users', uid, 'employees'), where('ownerId', '==', uid), limit(1))),
+      getDocs(query(collection(db, 'users', uid, 'workEntries'), where('ownerId', '==', uid), limit(1))),
+    ]);
+
+    if (!existingEmployeesSnap.empty || !existingEntriesSnap.empty) {
+      await updateDoc(userRef, {
+        seeded: true,
+        updatedAt: serverTimestamp(),
+      });
+      return false;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, userPath);
+  }
+
+  try {
+    const opsMap = new Map<string, { ref: ReturnType<typeof doc>; data: Record<string, unknown> }>();
 
     localEmployees.forEach((emp, idx) => {
       const empPayload = sanitizeEmployeeForCreate(uid, emp, idx);
-      ops.push({
-        type: 'set',
+      const key = `employees/${empPayload.id}`;
+      opsMap.set(key, {
         ref: doc(db, 'users', uid, 'employees', empPayload.id),
         data: empPayload,
       });
@@ -210,8 +240,8 @@ export async function ensureWorkspaceAndSeedIfEmpty(
 
     localEntries.forEach((entry) => {
       const entryPayload = sanitizeWorkEntryForCreate(uid, entry);
-      ops.push({
-        type: 'set',
+      const key = `workEntries/${entryPayload.id}`;
+      opsMap.set(key, {
         ref: doc(db, 'users', uid, 'workEntries', entryPayload.id),
         data: entryPayload,
       });
@@ -220,13 +250,14 @@ export async function ensureWorkspaceAndSeedIfEmpty(
     Object.entries(localRates).forEach(([empName, cfg]) => {
       if (!empName.trim() || !cfg) return;
       const rateId = rateIdForEmployee(empName);
-      ops.push({
-        type: 'set',
+      const key = `employeeRates/${rateId}`;
+      opsMap.set(key, {
         ref: doc(db, 'users', uid, 'employeeRates', rateId),
         data: sanitizeRateConfig(uid, empName, cfg, false),
       });
     });
 
+    const ops = Array.from(opsMap.values());
     const CHUNK_SIZE = 400;
     for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
       const batch = writeBatch(db);
@@ -236,6 +267,11 @@ export async function ensureWorkspaceAndSeedIfEmpty(
       });
       await batch.commit();
     }
+
+    await updateDoc(userRef, {
+      seeded: true,
+      updatedAt: serverTimestamp(),
+    });
 
     return true;
   } catch (error) {
@@ -249,14 +285,23 @@ export function subscribeToWorkspaceData(
     onEntries: (entries: WorkEntry[], cloudIds: Set<string>) => void;
     onEmployees: (employees: Employee[], cloudIds: Set<string>) => void;
     onRates: (rates: Record<string, EmployeeRateConfig>, cloudRateIds: Set<string>) => void;
+    onError: (err: Error) => void;
   }
 ): Unsubscribe {
   const entriesPath = `users/${uid}/workEntries`;
   const employeesPath = `users/${uid}/employees`;
   const ratesPath = `users/${uid}/employeeRates`;
 
+  const reportListenerError = (error: unknown, path: string) => {
+    try {
+      handleFirestoreError(error, OperationType.LIST, path);
+    } catch (wrapped) {
+      callbacks.onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+    }
+  };
+
   const unsubEntries = onSnapshot(
-    query(collection(db, entriesPath), limit(500)),
+    query(collection(db, entriesPath), where('ownerId', '==', uid), limit(500)),
     (snapshot) => {
       const cloudIds = new Set<string>();
       const list: WorkEntry[] = [];
@@ -281,34 +326,39 @@ export function subscribeToWorkspaceData(
       callbacks.onEntries(list, cloudIds);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, entriesPath);
+      reportListenerError(error, entriesPath);
     }
   );
 
   const unsubEmployees = onSnapshot(
-    query(collection(db, employeesPath), orderBy('sortOrder', 'asc'), limit(100)),
+    query(collection(db, employeesPath), where('ownerId', '==', uid), limit(100)),
     (snapshot) => {
       const cloudIds = new Set<string>();
-      const list: Employee[] = [];
+      const rows: Array<Employee & { sortOrder: number }> = [];
       snapshot.forEach((docSnap) => {
         const d = docSnap.data();
         cloudIds.add(docSnap.id);
-        list.push({
+        rows.push({
           id: docSnap.id,
           name: String(d.name || ''),
           role: String(d.role || ''),
           color: d.color ? String(d.color) : undefined,
+          sortOrder: Number.isFinite(Number(d.sortOrder)) ? Number(d.sortOrder) : 999,
         });
       });
-      callbacks.onEmployees(list, cloudIds);
+      rows.sort((a, b) => a.sortOrder - b.sortOrder);
+      callbacks.onEmployees(
+        rows.map(({ sortOrder: _sortOrder, ...emp }) => emp),
+        cloudIds
+      );
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, employeesPath);
+      reportListenerError(error, employeesPath);
     }
   );
 
   const unsubRates = onSnapshot(
-    query(collection(db, ratesPath), limit(100)),
+    query(collection(db, ratesPath), where('ownerId', '==', uid), limit(100)),
     (snapshot) => {
       const cloudRateIds = new Set<string>();
       const map: Record<string, EmployeeRateConfig> = {};
@@ -331,7 +381,7 @@ export function subscribeToWorkspaceData(
       callbacks.onRates(map, cloudRateIds);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, ratesPath);
+      reportListenerError(error, ratesPath);
     }
   );
 
@@ -343,37 +393,50 @@ export function subscribeToWorkspaceData(
 }
 
 export async function createWorkEntryInCloud(uid: string, entry: WorkEntry): Promise<void> {
-  const payload = sanitizeWorkEntryForCreate(uid, entry);
-  const path = `users/${uid}/workEntries/${payload.id}`;
+  const safeId = toSafeDocId(entry.id, 'entry');
+  const path = `users/${uid}/workEntries/${safeId}`;
+  const docRef = doc(db, 'users', uid, 'workEntries', safeId);
+
+  let exists = false;
   try {
-    await setDoc(doc(db, 'users', uid, 'workEntries', payload.id), payload);
+    const snap = await getDoc(docRef);
+    exists = snap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+
+  if (exists) {
+    try {
+      await updateDoc(docRef, sanitizeWorkEntryForUpdate(entry));
+      return;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
+  await ensureWorkspaceRootExists(uid);
+  try {
+    await setDoc(docRef, sanitizeWorkEntryForCreate(uid, entry));
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
 export async function updateWorkEntryInCloud(uid: string, entry: WorkEntry): Promise<void> {
-  const safeId = toSafeDocId(entry.id, 'entry');
-  const path = `users/${uid}/workEntries/${safeId}`;
-  try {
-    await updateDoc(doc(db, 'users', uid, 'workEntries', safeId), sanitizeWorkEntryForUpdate(entry));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  await createWorkEntryInCloud(uid, entry);
 }
 
 export async function deleteWorkEntriesInCloud(uid: string, entryIds: string[]): Promise<void> {
   if (entryIds.length === 0) return;
   const path = `users/${uid}/workEntries`;
+  const uniqueSafeIds = Array.from(new Set(entryIds.map((id) => toSafeDocId(id, 'entry'))));
   try {
-    if (entryIds.length === 1) {
-      const safeId = toSafeDocId(entryIds[0], 'entry');
-      await deleteDoc(doc(db, 'users', uid, 'workEntries', safeId));
+    if (uniqueSafeIds.length === 1) {
+      await deleteDoc(doc(db, 'users', uid, 'workEntries', uniqueSafeIds[0]));
       return;
     }
     const batch = writeBatch(db);
-    entryIds.forEach((id) => {
-      const safeId = toSafeDocId(id, 'entry');
+    uniqueSafeIds.forEach((safeId) => {
       batch.delete(doc(db, 'users', uid, 'workEntries', safeId));
     });
     await batch.commit();
@@ -385,8 +448,34 @@ export async function deleteWorkEntriesInCloud(uid: string, entryIds: string[]):
 export async function addEmployeeInCloud(uid: string, emp: Employee, sortOrder: number): Promise<void> {
   const payload = sanitizeEmployeeForCreate(uid, emp, sortOrder);
   const path = `users/${uid}/employees/${payload.id}`;
+  const docRef = doc(db, 'users', uid, 'employees', payload.id);
+
+  let exists = false;
   try {
-    await setDoc(doc(db, 'users', uid, 'employees', payload.id), payload);
+    const snap = await getDoc(docRef);
+    exists = snap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+
+  if (exists) {
+    try {
+      await updateDoc(docRef, {
+        name: payload.name,
+        role: payload.role,
+        ...(payload.color ? { color: payload.color } : {}),
+        sortOrder: payload.sortOrder,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
+  await ensureWorkspaceRootExists(uid);
+  try {
+    await setDoc(docRef, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -398,14 +487,14 @@ export async function deleteEmployeeAndEntriesInCloud(
   entryIds: string[]
 ): Promise<void> {
   const path = `users/${uid}/employees`;
+  const uniqueEmpIds = Array.from(new Set(employeeIds.map((id) => toSafeDocId(id, 'emp'))));
+  const uniqueEntryIds = Array.from(new Set(entryIds.map((id) => toSafeDocId(id, 'entry'))));
   try {
     const batch = writeBatch(db);
-    employeeIds.forEach((id) => {
-      const safeId = toSafeDocId(id, 'emp');
+    uniqueEmpIds.forEach((safeId) => {
       batch.delete(doc(db, 'users', uid, 'employees', safeId));
     });
-    entryIds.forEach((id) => {
-      const safeId = toSafeDocId(id, 'entry');
+    uniqueEntryIds.forEach((safeId) => {
       batch.delete(doc(db, 'users', uid, 'workEntries', safeId));
     });
     await batch.commit();
@@ -417,20 +506,34 @@ export async function deleteEmployeeAndEntriesInCloud(
 export async function upsertEmployeeRateInCloud(
   uid: string,
   employeeName: string,
-  config: EmployeeRateConfig,
-  existsInCloud: boolean
+  config: EmployeeRateConfig
 ): Promise<void> {
   const rateId = rateIdForEmployee(employeeName);
   const path = `users/${uid}/employeeRates/${rateId}`;
   const docRef = doc(db, 'users', uid, 'employeeRates', rateId);
+
+  let exists = false;
   try {
-    if (existsInCloud) {
-      await updateDoc(docRef, sanitizeRateConfig(uid, employeeName, config, true));
-    } else {
-      await setDoc(docRef, sanitizeRateConfig(uid, employeeName, config, false));
-    }
+    const snap = await getDoc(docRef);
+    exists = snap.exists();
   } catch (error) {
-    handleFirestoreError(error, existsInCloud ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+
+  if (exists) {
+    try {
+      await updateDoc(docRef, sanitizeRateConfig(uid, employeeName, config, true));
+      return;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
+  await ensureWorkspaceRootExists(uid);
+  try {
+    await setDoc(docRef, sanitizeRateConfig(uid, employeeName, config, false));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
@@ -442,35 +545,68 @@ export async function resetWorkspaceInCloud(
   nextEmployees: Employee[]
 ): Promise<void> {
   const path = `users/${uid}`;
+  await ensureWorkspaceRootExists(uid);
+
+  // Step 1: Delete existing records first so recreating matching IDs is always a clean CREATE
   try {
-    const ops: Array<
-      | { type: 'delete'; ref: ReturnType<typeof doc> }
-      | { type: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
-    > = [];
+    const deleteRefs: Array<ReturnType<typeof doc>> = [];
+    const seenDeleteKeys = new Set<string>();
 
     oldEntryIds.forEach((id) => {
-      ops.push({ type: 'delete', ref: doc(db, 'users', uid, 'workEntries', toSafeDocId(id, 'entry')) });
+      const safeId = toSafeDocId(id, 'entry');
+      const key = `workEntries/${safeId}`;
+      if (!seenDeleteKeys.has(key)) {
+        seenDeleteKeys.add(key);
+        deleteRefs.push(doc(db, 'users', uid, 'workEntries', safeId));
+      }
     });
+
     oldEmployeeIds.forEach((id) => {
-      ops.push({ type: 'delete', ref: doc(db, 'users', uid, 'employees', toSafeDocId(id, 'emp')) });
-    });
-    nextEmployees.forEach((emp, idx) => {
-      const payload = sanitizeEmployeeForCreate(uid, emp, idx);
-      ops.push({ type: 'set', ref: doc(db, 'users', uid, 'employees', payload.id), data: payload });
-    });
-    nextEntries.forEach((entry) => {
-      const payload = sanitizeWorkEntryForCreate(uid, entry);
-      ops.push({ type: 'set', ref: doc(db, 'users', uid, 'workEntries', payload.id), data: payload });
+      const safeId = toSafeDocId(id, 'emp');
+      const key = `employees/${safeId}`;
+      if (!seenDeleteKeys.has(key)) {
+        seenDeleteKeys.add(key);
+        deleteRefs.push(doc(db, 'users', uid, 'employees', safeId));
+      }
     });
 
     const CHUNK_SIZE = 400;
-    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    for (let i = 0; i < deleteRefs.length; i += CHUNK_SIZE) {
       const batch = writeBatch(db);
-      const chunk = ops.slice(i, i + CHUNK_SIZE);
-      chunk.forEach((op) => {
-        if (op.type === 'delete') batch.delete(op.ref);
-        else batch.set(op.ref, op.data);
-      });
+      deleteRefs.slice(i, i + CHUNK_SIZE).forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+
+  // Step 2: Create fresh sample records
+  try {
+    const createOps: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
+    const seenCreateKeys = new Set<string>();
+
+    nextEmployees.forEach((emp, idx) => {
+      const payload = sanitizeEmployeeForCreate(uid, emp, idx);
+      const key = `employees/${payload.id}`;
+      if (!seenCreateKeys.has(key)) {
+        seenCreateKeys.add(key);
+        createOps.push({ ref: doc(db, 'users', uid, 'employees', payload.id), data: payload });
+      }
+    });
+
+    nextEntries.forEach((entry) => {
+      const payload = sanitizeWorkEntryForCreate(uid, entry);
+      const key = `workEntries/${payload.id}`;
+      if (!seenCreateKeys.has(key)) {
+        seenCreateKeys.add(key);
+        createOps.push({ ref: doc(db, 'users', uid, 'workEntries', payload.id), data: payload });
+      }
+    });
+
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < createOps.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      createOps.slice(i, i + CHUNK_SIZE).forEach((op) => batch.set(op.ref, op.data));
       await batch.commit();
     }
   } catch (error) {

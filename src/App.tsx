@@ -16,8 +16,6 @@ import {
   deleteEmployeeAndEntriesInCloud,
   upsertEmployeeRateInCloud,
   resetWorkspaceInCloud,
-  rateIdForEmployee,
-  toSafeDocId,
 } from './services/firestoreSync';
 import {
   WorkEntry,
@@ -191,10 +189,12 @@ export default function App() {
   const ratesRef = useRef(employeeRates);
   ratesRef.current = employeeRates;
 
-  const cloudEntryIdsRef = useRef<Set<string>>(new Set());
-  const cloudEmployeeIdsRef = useRef<Set<string>>(new Set());
-  const cloudRateIdsRef = useRef<Set<string>>(new Set());
   const rateDebounceTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const clearPendingRateTimers = useCallback(() => {
+    Object.values(rateDebounceTimersRef.current).forEach((timer) => clearTimeout(timer));
+    rateDebounceTimersRef.current = {};
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -208,9 +208,7 @@ export default function App() {
 
   useEffect(() => {
     if (!activeUid) {
-      cloudEntryIdsRef.current = new Set();
-      cloudEmployeeIdsRef.current = new Set();
-      cloudRateIdsRef.current = new Set();
+      clearPendingRateTimers();
       return;
     }
 
@@ -228,17 +226,33 @@ export default function App() {
         if (cancelled) return;
 
         unsubCloud = subscribeToWorkspaceData(activeUid, {
-          onEntries: (cloudEntries, cloudIds) => {
-            cloudEntryIdsRef.current = cloudIds;
+          onEntries: (cloudEntries) => {
+            if (cancelled) return;
             setEntries(cloudEntries);
           },
-          onEmployees: (cloudEmployees, cloudIds) => {
-            cloudEmployeeIdsRef.current = cloudIds;
+          onEmployees: (cloudEmployees) => {
+            if (cancelled) return;
             setEmployees(cloudEmployees);
           },
-          onRates: (cloudRates, cloudIds) => {
-            cloudRateIdsRef.current = cloudIds;
-            setEmployeeRates(cloudRates);
+          onRates: (cloudRates) => {
+            if (cancelled) return;
+            const pendingKeys = Object.keys(rateDebounceTimersRef.current);
+            if (pendingKeys.length === 0) {
+              setEmployeeRates(cloudRates);
+              return;
+            }
+            setEmployeeRates((prev) => {
+              const merged = { ...cloudRates };
+              pendingKeys.forEach((key) => {
+                if (prev[key]) merged[key] = prev[key];
+              });
+              return merged;
+            });
+          },
+          onError: (err) => {
+            if (!cancelled) {
+              setFatalSyncError(err);
+            }
           },
         });
       } catch (err) {
@@ -250,9 +264,10 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      clearPendingRateTimers();
       if (unsubCloud) unsubCloud();
     };
-  }, [activeUid]);
+  }, [activeUid, clearPendingRateTimers]);
 
   const handleSignIn = useCallback(async () => {
     setSyncNotice(null);
@@ -362,8 +377,8 @@ export default function App() {
           clearTimeout(rateDebounceTimersRef.current[trimmedName]);
         }
         rateDebounceTimersRef.current[trimmedName] = setTimeout(() => {
-          const existsInCloud = cloudRateIdsRef.current.has(rateIdForEmployee(trimmedName));
-          upsertEmployeeRateInCloud(activeUid, trimmedName, nextConfig, existsInCloud).catch((err) => {
+          delete rateDebounceTimersRef.current[trimmedName];
+          upsertEmployeeRateInCloud(activeUid, trimmedName, nextConfig).catch((err) => {
             setFatalSyncError(err instanceof Error ? err : new Error(String(err)));
           });
         }, 1000);
@@ -389,11 +404,7 @@ export default function App() {
           prev.map((item) => (item.id === entryData.id ? updatedEntry : item))
         );
         if (activeUid) {
-          const existsInCloud = cloudEntryIdsRef.current.has(toSafeDocId(updatedEntry.id, 'entry'));
-          const op = existsInCloud
-            ? updateWorkEntryInCloud(activeUid, updatedEntry)
-            : createWorkEntryInCloud(activeUid, updatedEntry);
-          op.catch((err) => {
+          updateWorkEntryInCloud(activeUid, updatedEntry).catch((err) => {
             setFatalSyncError(err instanceof Error ? err : new Error(String(err)));
           });
         }
@@ -636,10 +647,10 @@ export default function App() {
       />
 
       {/* Main Content: Either General Table or Individual Employee Page */}
-      <main className="flex-1 w-full max-w-[1700px] mx-auto px-3 sm:px-6 lg:px-8 py-6 space-y-6">
+      <main className="flex-1 w-full max-w-[1700px] mx-auto px-2 sm:px-4 lg:px-5 py-3 space-y-3">
         {!authLoading && !activeUid && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-sky-950/35 border border-sky-500/30 rounded-2xl px-4 py-3 shadow-lg print:hidden">
-            <div className="flex items-center gap-2.5 text-xs sm:text-sm text-sky-100">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-sky-950/35 border border-sky-500/30 rounded-2xl px-3 py-2 shadow-lg print:hidden">
+            <div className="flex items-center gap-2 text-[11px] sm:text-xs text-sky-100">
               <Cloud className="w-4 h-4 text-sky-400 shrink-0" />
               <span>
                 Увійдіть через Google, щоб ваші дані автоматично зберігалися та синхронізувалися між комп'ютером, телефоном та іншими пристроями.
@@ -648,7 +659,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleSignIn}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold transition cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-bold transition cursor-pointer shrink-0"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>Увійти з Google</span>
@@ -657,7 +668,7 @@ export default function App() {
         )}
 
         {syncNotice && (
-          <div className="bg-rose-950/40 border border-rose-500/40 text-rose-200 rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-3 print:hidden">
+          <div className="bg-rose-950/40 border border-rose-500/40 text-rose-200 rounded-xl px-3 py-1.5 text-[11px] font-medium flex items-center justify-between gap-2 print:hidden">
             <span>{syncNotice}</span>
             <button
               type="button"
@@ -686,9 +697,9 @@ export default function App() {
         ) : (
           <>
             {/* Quick Employee Page Switcher Bar */}
-            <div className="flex flex-wrap items-center gap-2 bg-[#090e1c] border border-slate-800/90 rounded-2xl px-4 py-3 shadow-lg print:hidden">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-300 mr-1">
-                <Users className="w-4 h-4 text-amber-400" />
+            <div className="flex flex-wrap items-center gap-1.5 bg-[#090e1c] border border-slate-800/90 rounded-2xl px-3 py-1.5 shadow-lg print:hidden">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-300 mr-1">
+                <Users className="w-3.5 h-3.5 text-amber-400" />
                 <span>Сторінка працівника:</span>
               </div>
               {employees.map((emp) => (
@@ -696,7 +707,7 @@ export default function App() {
                   key={emp.id}
                   type="button"
                   onClick={() => setSelectedEmployeeName(emp.name)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-amber-500 text-slate-200 hover:text-slate-950 border border-slate-800 hover:border-amber-400 transition cursor-pointer"
+                  className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-amber-500 text-slate-200 hover:text-slate-950 border border-slate-800 hover:border-amber-400 transition cursor-pointer"
                 >
                   {emp.name}
                 </button>
@@ -704,7 +715,7 @@ export default function App() {
             </div>
 
             {/* The Exact Photo Table */}
-            <div className="space-y-3">
+            <div className="space-y-2">
               <MainTimesheetTable
                 summary={weekSummary}
                 allEntries={entries}
@@ -717,47 +728,47 @@ export default function App() {
             </div>
 
         {/* Clean Summary by Locations (Genk Турки & Louven) */}
-        <div className="bg-[#0b1224] border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4 print:hidden">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-400" />
-              <h3 className="font-bold text-white text-sm sm:text-base">
+        <div className="bg-[#0b1224] border border-slate-800 rounded-2xl p-3 shadow-lg space-y-2 print:hidden">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <h3 className="font-bold text-white text-xs sm:text-sm">
                 Підсумки за об'єктами виконання робіт ({weekSummary.locationSummaries.length} об'єкти)
               </h3>
             </div>
-            <div className="text-xs text-slate-400">
+            <div className="text-[11px] text-slate-400">
               Години та квадратні метри є двома незалежними розрахунками
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {weekSummary.locationSummaries.map((loc) => (
               <div
                 key={loc.location}
-                className="bg-[#080d1a] border border-slate-800/90 rounded-xl p-3.5 flex flex-col justify-between"
+                className="bg-[#080d1a] border border-slate-800/90 rounded-xl p-2.5 flex flex-col justify-between"
               >
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span className="font-bold text-white text-sm">{loc.location}</span>
+                <div className="flex items-start justify-between gap-2 mb-1">
+                  <div className="flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <span className="font-bold text-white text-xs sm:text-sm">{loc.location}</span>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-950/80 text-sky-300 border border-sky-500/30">
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-950/80 text-sky-300 border border-sky-500/30">
                     {loc.entryCount} записів
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/80 text-xs">
+                <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-800/80 text-[11px]">
                   <div>
-                    <span className="text-slate-400 block text-[11px]">Години:</span>
-                    <span className="font-black text-amber-400 text-sm">{loc.totalHours} год.</span>
+                    <span className="text-slate-400 block text-[10px]">Години:</span>
+                    <span className="font-black text-amber-400 text-xs sm:text-sm">{loc.totalHours} год.</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[11px]">Площа:</span>
-                    <span className="font-black text-emerald-400 text-sm">{loc.totalSquareMeters} м²</span>
+                    <span className="text-slate-400 block text-[10px]">Площа:</span>
+                    <span className="font-black text-emerald-400 text-xs sm:text-sm">{loc.totalSquareMeters} м²</span>
                   </div>
                 </div>
 
-                <div className="mt-2 text-[11px] text-slate-400 truncate">
+                <div className="mt-1 text-[10px] text-slate-400 truncate">
                   Працівники: {loc.employees.join(', ')}
                 </div>
               </div>
@@ -769,11 +780,11 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-900 bg-[#070b16] py-4 text-center text-xs text-slate-500 print:hidden flex items-center justify-center gap-2">
+      <footer className="border-t border-slate-900 bg-[#070b16] py-2 text-center text-[11px] text-slate-500 print:hidden flex items-center justify-center gap-2">
         <img
           src="./logo.png"
           alt="CICWMA Logo"
-          className="w-5 h-5 object-contain rounded bg-white/95 p-0.5"
+          className="w-4 h-4 object-contain rounded bg-white/95 p-0.5"
         />
         <p>CICWMA • Незалежний облік людино-годин та збудованих квадратних метрів за об'єктами</p>
       </footer>
